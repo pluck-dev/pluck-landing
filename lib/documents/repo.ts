@@ -384,10 +384,9 @@ class FixtureRepo implements DocRepo {
     const issue = row.issue_date ?? now.slice(0, 10);
     let number = row.number ?? null;
     if (!number) {
-      const year = issue.slice(0, 4);
-      const key = `${row.kind}:${year}`;
-      d.counters[key] = (d.counters[key] ?? 0) + 1;
-      number = `${row.kind === "quote" ? "Q" : "C"}-${year}-${String(d.counters[key]).padStart(4, "0")}`;
+      // Same shape as the DB trigger (0008): PQ26-7K3X-9M2A, never reused.
+      do number = randomDocumentNumber(row.kind, issue);
+      while (d.documents.some((x) => x.number === number));
     }
     if (d.documents.some((x) => x.number === number && x.version === (row.version ?? 1))) {
       throw new Error("문서 저장: duplicate number/version");
@@ -673,4 +672,17 @@ export function adminRepo(session: Client | null): DocRepo {
   if (isCrmFixture()) return new FixtureRepo();
   if (!session) throw new Error("관리자 세션이 없어요.");
   return new SupabaseRepo(session, createServiceClient());
+}
+
+/** No 0/O/1/I/L: the number gets read aloud and typed by hand. */
+const NUMBER_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+
+/** PQ26-7K3X-9M2A (견적) / PC26-… (계약): P + kind + 2-digit year + 8 random chars with letters AND digits. */
+export function randomDocumentNumber(kind: "quote" | "contract", issueDate: string) {
+  for (;;) {
+    const body = Array.from(randomBytes(8), (b) => NUMBER_ALPHABET[b % NUMBER_ALPHABET.length]).join("");
+    if (/[0-9]/.test(body) && /[A-Z]/.test(body)) {
+      return `P${kind === "quote" ? "Q" : "C"}${issueDate.slice(2, 4)}-${body.slice(0, 4)}-${body.slice(4)}`;
+    }
+  }
 }
