@@ -2877,7 +2877,14 @@ const orderRank = (slug: string) => {
   return bottomOrder.includes(slug) ? 2000 : 1000;
 };
 
-export const projects: readonly PortfolioProject[] = [...projectList].sort(
+/**
+ * Kept in the data but not shown anywhere on the site (list, /work pages, sitemap, stats, LPs).
+ * 2026-11-30 오너 요청: abroadnbroad·v8-cal-lab·rotc-seating 숨김.
+ * car-store 는 d2c-store 와 같은 자동차용품 자사몰(ONTHEWAY)이 두 번 들어간 중복이라 숨김(영상·관리자 자료가 있는 d2c-store 를 남김).
+ */
+const hiddenSlugs = new Set(["abroadnbroad", "v8-cal-lab", "rotc-seating", "car-store"]);
+
+export const projects: readonly PortfolioProject[] = projectList.filter((project) => !hiddenSlugs.has(project.slug)).sort(
   (a, b) =>
     orderRank(a.slug) - orderRank(b.slug) ||
     categoryOrder.indexOf(a.category) - categoryOrder.indexOf(b.category) ||
