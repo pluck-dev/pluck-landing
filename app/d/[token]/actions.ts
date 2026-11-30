@@ -6,7 +6,9 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { documentPasscode, isExpired } from "@/lib/documents/format";
+import { isMultiOption, optionsOf, selectedOf } from "@/lib/documents/options";
 import { publicRepo } from "@/lib/documents/repo";
+import type { SelectedOption } from "@/lib/supabase/types";
 import {
   clientIp,
   contentHash,
@@ -34,6 +36,8 @@ const input = z.object({
   title: z.string().trim().max(120, "회사/직함은 120자까지 쓸 수 있어요."),
   agree: z.literal(true, { error: "전자서명 동의에 체크해 주세요." }),
   signature: z.string().max(450_000, "서명 이미지는 300KB 이하여야 해요."),
+  /** 안별 견적: the option the client approves ("B안으로 승인"). Required when 2+ options. */
+  optionId: z.string().max(64).nullable().optional(),
 });
 
 export type SignResult = { ok: true } | { ok: false; error: string };
@@ -84,6 +88,16 @@ export async function signDocument(token: string, raw: unknown): Promise<SignRes
     return fail("문서 내용이 바뀌었어요. 새로고침해서 최신 내용을 확인한 뒤 다시 서명해 주세요.", "hash_mismatch");
   }
 
+  // 안별 견적: the chosen option becomes part of the signed content (snapshot + hash).
+  let selected: SelectedOption | null = null;
+  if (isMultiOption(doc)) {
+    const option = optionsOf(doc).find((o) => o.id === data.optionId);
+    if (!option) return fail("승인할 안을 골라 주세요.", "no_option");
+    selected = selectedOf(option);
+  }
+  const signedDoc = selected ? { ...doc, selected_option: selected } : doc;
+  const finalHash = selected ? contentHash(signedDoc, provider) : hash;
+
   const png = decodeSignaturePng(data.signature);
   if (!png.ok) return fail(png.error, "bad_image");
 
@@ -100,7 +114,7 @@ export async function signDocument(token: string, raw: unknown): Promise<SignRes
       signed_at: signedAt,
       ip,
       user_agent: userAgent,
-      content_hash: hash,
+      content_hash: finalHash,
     });
   } catch (error) {
     console.error("[documents] sign failed", error);
@@ -113,9 +127,10 @@ export async function signDocument(token: string, raw: unknown): Promise<SignRes
       {
         status: "signed",
         signed_at: signedAt,
-        content_hash: hash,
+        content_hash: finalHash,
+        ...(selected ? { selected_option: selected } : {}),
         // The provider block was frozen into documents.provider on send; the snapshot keeps it too.
-        signed_snapshot: snapshotJson(doc, provider),
+        signed_snapshot: snapshotJson(signedDoc, provider),
       },
       ["sent", "viewed"],
     )
@@ -130,7 +145,7 @@ export async function signDocument(token: string, raw: unknown): Promise<SignRes
     kind: "sign",
     ip_hash: ipHash,
     user_agent: userAgent,
-    detail: { signer: data.name, hash },
+    detail: { signer: data.name, hash: finalHash, ...(selected ? { option: selected.name } : {}) },
   });
   after(() => notifyDocument(updated, "signed", data.title ? `${data.title} ${data.name}` : data.name));
   return { ok: true };

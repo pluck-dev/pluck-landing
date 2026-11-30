@@ -682,6 +682,202 @@
   pointer-events: none;
 }
 
+/* ---------------------------------------------------------------------------
+ * 0006: rich body (bold, tables, page breaks), 별첨 pages, 안별 견적
+ * ------------------------------------------------------------------------ */
+.doc-body strong,
+.doc-clause h3 strong {
+  font-weight: 700;
+}
+
+/* Explicit page break: a new printed page; a labelled dashed rule on screen. */
+.doc-page-break {
+  break-before: page;
+  height: 0;
+  margin: 7mm 0;
+  border-top: 1px dashed var(--doc-line);
+  position: relative;
+}
+.doc-page-break > span {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -50%);
+  padding: 0 2mm;
+  background: #fff;
+  color: var(--doc-muted);
+  font-size: 7.5pt;
+}
+
+/* Simple table inside clauses / annexes: never split a short table, repeat the header. */
+.doc-rtable {
+  margin: 1mm 0;
+  font-size: 8.8pt;
+  border-top: 1.5pt solid var(--doc-rule);
+  break-inside: avoid;
+}
+.doc-rtable th,
+.doc-rtable td {
+  border-bottom: 1px solid var(--doc-line);
+  padding: 1.6mm 2mm;
+  text-align: left;
+  vertical-align: top;
+}
+.doc-rtable thead th {
+  background: var(--doc-soft);
+  border-bottom: 1px solid var(--doc-rule);
+  font-weight: 600;
+}
+.doc-rtable tr {
+  break-inside: avoid;
+}
+
+/* 별첨 n. 제목: each annex starts on a new printed page. */
+.doc-annex-page {
+  break-before: page;
+  margin-top: 12mm;
+  padding-top: 7mm;
+  border-top: 1px dashed var(--doc-line);
+}
+.doc-annex-heading {
+  font-size: 13pt;
+  font-weight: 800;
+  padding-bottom: 2.5mm;
+  margin-bottom: 5mm;
+  border-bottom: 1.5pt solid var(--doc-rule);
+  break-after: avoid;
+}
+.doc-annex-page .doc-body + .doc-annex-quote {
+  margin-top: 5mm;
+}
+.doc-annex-source {
+  color: var(--doc-muted);
+  margin-bottom: 2mm;
+  break-after: avoid;
+}
+
+/* 안별 견적 */
+.doc-compare {
+  margin: 7mm 0 5mm;
+  border-top: 1.5pt solid var(--doc-rule);
+  border-bottom: 1.5pt solid var(--doc-rule);
+  break-inside: avoid;
+}
+.doc-compare caption {
+  caption-side: top;
+  text-align: left;
+  font-weight: 700;
+  padding-bottom: 1.5mm;
+}
+.doc-compare th,
+.doc-compare td {
+  padding: 1.8mm 2.5mm;
+  border-bottom: 1px solid var(--doc-line);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.doc-compare thead th {
+  background: var(--doc-soft);
+  font-weight: 600;
+  text-align: center;
+}
+.doc-compare tbody th {
+  text-align: left;
+  font-weight: 600;
+  white-space: normal;
+}
+.doc-compare-total {
+  font-weight: 700;
+}
+.doc-compare tr.is-approved th,
+.doc-compare tr.is-approved td {
+  background: #eef2ff;
+}
+
+.doc-approved-mark {
+  display: inline-block;
+  margin-left: 2mm;
+  padding: 0.2mm 1.8mm;
+  border: 1pt solid var(--doc-blue);
+  border-radius: 1mm;
+  color: var(--doc-blue);
+  font-size: 7.8pt;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: 0.3mm;
+}
+
+.doc-option {
+  margin-top: 8mm;
+}
+.doc-option-head {
+  display: flex;
+  align-items: baseline;
+  gap: 2mm;
+  padding: 2mm 3mm;
+  background: var(--doc-soft);
+  border-left: 1.5mm solid var(--doc-rule);
+  break-after: avoid;
+}
+.doc-option-name {
+  font-size: 11pt;
+  font-weight: 800;
+}
+.doc-option-total {
+  margin-left: auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.doc-option-summary {
+  margin: 2mm 0 0;
+  color: var(--doc-muted);
+  break-after: avoid;
+}
+.doc-option.is-approved .doc-option-head {
+  border-left-color: var(--doc-blue);
+  background: #eef2ff;
+}
+.doc-option.is-other .doc-option-head {
+  border-left-color: var(--doc-line);
+}
+.doc-option-terms {
+  margin-top: 3mm;
+}
+
+@media screen and (max-width: 640px) {
+  .doc-compare th,
+  .doc-compare td {
+    padding: 8px 6px;
+    font-size: 13px;
+  }
+  .doc-compare thead th:nth-child(2),
+  .doc-compare tbody td:nth-child(2),
+  .doc-compare thead th:nth-child(3),
+  .doc-compare tbody td:nth-child(3) {
+    display: none;
+  }
+  .doc-option-head {
+    flex-wrap: wrap;
+  }
+  .doc-rtable {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+@media print {
+  .doc-page-break {
+    margin: 0;
+    border: 0;
+  }
+  .doc-annex-page {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
 /* Narrow screens only: reflow (print/PDF always uses the A4 layout above). */
 @media screen and (max-width: 640px) {
   .doc-paper {

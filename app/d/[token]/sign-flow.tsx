@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { SignaturePad, type SignaturePadHandle } from "@/components/documents/signature-pad";
+import { formatWon } from "@/lib/documents/format";
+import { withRo } from "@/lib/documents/options";
 import { signDocument } from "./actions";
 
 const OPEN_EVENT = "pluck-doc-sign-open";
@@ -11,6 +13,21 @@ export function PrintButton() {
   return (
     <button type="button" className="button button-ghost docv-btn" onClick={() => window.print()}>
       인쇄
+    </button>
+  );
+}
+
+type OpenDetail = { optionId?: string };
+
+/** "B안으로 승인" on an option card: opens the sign dialog with that option chosen. */
+export function OptionPickButton({ optionId, label }: { optionId: string; label: string }) {
+  return (
+    <button
+      type="button"
+      className="button button-primary docv-btn docv-option-pick"
+      onClick={() => window.dispatchEvent(new CustomEvent<OpenDetail>(OPEN_EVENT, { detail: { optionId } }))}
+    >
+      {label}
     </button>
   );
 }
@@ -35,6 +52,7 @@ export function SignFlow({
   label,
   defaultName,
   defaultTitle,
+  options = [],
 }: {
   token: string;
   expectedHash: string;
@@ -42,6 +60,8 @@ export function SignFlow({
   label: string;
   defaultName: string;
   defaultTitle: string;
+  /** 안별 견적: the client must pick one before signing. */
+  options?: { id: string; name: string; total: number }[];
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pad = useRef<SignaturePadHandle>(null);
@@ -52,20 +72,31 @@ export function SignFlow({
   const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [optionId, setOptionId] = useState<string | null>(null);
+  const chosen = options.find((o) => o.id === optionId) ?? null;
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
-    const open = () => dialog.current?.showModal();
+    const open = (e: Event) => {
+      const detail = (e as CustomEvent<OpenDetail | null>).detail;
+      if (detail?.optionId) setOptionId(detail.optionId);
+      dialog.current?.showModal();
+    };
     window.addEventListener(OPEN_EVENT, open);
     return () => window.removeEventListener(OPEN_EVENT, open);
   }, []);
 
   const verb = kind === "quote" ? "승인" : "서명";
-  const ready = hasInk && name.trim().length > 0 && agree && !pending;
+  const needsOption = options.length > 0;
+  const ready = hasInk && name.trim().length > 0 && agree && !pending && (!needsOption || Boolean(chosen));
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (needsOption && !chosen) {
+      setError("승인할 안을 골라 주세요.");
+      return;
+    }
     const image = pad.current?.toPng();
     if (!image) {
       setError("서명을 그려 주세요.");
@@ -78,6 +109,7 @@ export function SignFlow({
         title: title.trim(),
         agree,
         signature: image,
+        optionId: chosen?.id ?? null,
       });
       if (!result.ok) {
         setError(result.error);
@@ -107,7 +139,7 @@ export function SignFlow({
       >
         {done ? (
           <div className="docv-sign-done">
-            <h2 id="docv-sign-title">{verb}을 마쳤어요</h2>
+            <h2 id="docv-sign-title">{chosen ? `${withRo(chosen.name)} ` : ""}{verb}을 마쳤어요</h2>
             <p>서명된 문서는 PDF로 내려받아 보관할 수 있어요.</p>
             <div className="docv-sign-actions">
               <a className="button button-primary docv-btn" href={`/d/${token}/pdf`} download>
@@ -131,6 +163,27 @@ export function SignFlow({
                 ×
               </button>
             </div>
+
+            {needsOption && (
+              <fieldset className="docv-field docv-pick">
+                <legend>
+                  승인할 안 <em>필수</em>
+                </legend>
+                {options.map((o) => (
+                  <label key={o.id} className={`docv-pick-row${o.id === optionId ? " is-on" : ""}`}>
+                    <input
+                      type="radio"
+                      name="docv-option"
+                      value={o.id}
+                      checked={o.id === optionId}
+                      onChange={() => setOptionId(o.id)}
+                    />
+                    <span className="docv-pick-name">{o.name}</span>
+                    <span className="docv-pick-total">{formatWon(o.total)}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
 
             <label className="docv-field">
               <span>
@@ -172,7 +225,7 @@ export function SignFlow({
             )}
 
             <button className="button button-primary docv-btn docv-submit" disabled={!ready}>
-              {pending ? "저장 중…" : `${verb} 완료`}
+              {pending ? "저장 중…" : chosen ? `${withRo(chosen.name)} ${verb} 완료` : `${verb} 완료`}
             </button>
             <p className="docv-fine">
               서명 이미지, 서명 시각, 접속 IP와 브라우저 정보, 서명 시점의 문서 해시가 함께 기록돼요.

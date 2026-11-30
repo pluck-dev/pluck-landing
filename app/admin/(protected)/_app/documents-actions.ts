@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getAdmin } from "@/lib/crm/auth";
 import {
@@ -13,7 +14,17 @@ import {
   planOf,
   todayKst,
 } from "@/lib/documents/format";
-import { adminRepo, type DocInsert } from "@/lib/documents/repo";
+import {
+  ANNEX_MAX,
+  annexQuoteFrom,
+  approvedOption,
+  isMultiOption,
+  optionLetter,
+  optionsOf,
+  priceOption,
+} from "@/lib/documents/options";
+import { adminRepo, type DocInsert, type DocRepo } from "@/lib/documents/repo";
+import { normalizeRich } from "@/lib/documents/rich";
 import {
   applyProviderSignature,
   decodeSignaturePng,
@@ -24,6 +35,7 @@ import {
 } from "@/lib/documents/service";
 import { contractTemplate } from "@/lib/documents/template";
 import type {
+  DocumentAnnex,
   DocumentEventRow,
   DocumentRow,
   DocumentSettingsRow,
@@ -107,6 +119,41 @@ const date = z
 const text = (max: number) => z.string().trim().max(max).default("");
 const uuid = z.string().uuid().nullable().optional().transform((v) => v || null);
 
+const itemSchema = z.object({
+  name: z.string().trim().min(1, "품목 이름을 입력해 주세요.").max(120),
+  description: text(500),
+  qty: z.coerce.number().min(0).max(1_000_000),
+  unit: text(10),
+  unit_price: z.coerce.number().min(0).max(1_000_000_000_000),
+});
+
+const planSchema = z.enum(["auto", "100", "70", "50", "custom"]);
+
+/** 안별 견적: 2+ entries = multi-option quote. Totals/terms are recomputed here. */
+const optionSchema = z.object({
+  id: z.string().trim().max(64).optional(),
+  name: text(60),
+  summary: text(300),
+  items: z.array(itemSchema).max(80),
+  payment_plan: planSchema.optional(),
+  payment_terms: text(2000),
+});
+
+const annexSchema = z.object({
+  id: z.string().trim().max(64).optional(),
+  title: text(80),
+  kind: z.enum(["text", "quote"]),
+  body: z.string().max(30000).default(""),
+  /** Only the source reference is trusted from the browser; the snapshot is rebuilt here. */
+  quote: z
+    .object({
+      quote_id: z.string().uuid().nullable().optional(),
+      option_id: z.string().max(64).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
 const draftSchema = z.object({
   id: uuid,
   kind: z.enum(["quote", "contract"]),
@@ -123,17 +170,9 @@ const draftSchema = z.object({
   valid_until: date,
   term_start: date,
   term_end: date,
-  items: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1, "품목 이름을 입력해 주세요.").max(120),
-        description: text(500),
-        qty: z.coerce.number().min(0).max(1_000_000),
-        unit: text(10),
-        unit_price: z.coerce.number().min(0).max(1_000_000_000_000),
-      }),
-    )
-    .max(80),
+  items: z.array(itemSchema).max(80),
+  quote_options: z.array(optionSchema).max(8).nullable().optional(),
+  annexes: z.array(annexSchema).max(ANNEX_MAX).default([]),
   notes: text(4000),
   payment_terms: text(2000),
   body: text(60000),
@@ -142,7 +181,8 @@ const draftSchema = z.object({
       deposit_percent: z.coerce.number().int().min(0).max(100).optional(),
       warranty_months: z.coerce.number().int().min(0).max(60).optional(),
       court: z.string().trim().max(40).optional(),
-      payment_plan: z.enum(["auto", "100", "70", "50", "custom"]).optional(),
+      payment_plan: planSchema.optional(),
+      quote_option: z.object({ id: z.string().max(64), name: z.string().max(60) }).nullable().optional(),
     })
     .default({}),
 });
@@ -162,15 +202,55 @@ export async function saveDraft(raw: DraftInput): Promise<Ok<{ doc: DocumentRow 
       amount: itemAmount(item),
     }));
     const totals = computeTotals(items);
-    const { id, ...fields } = input;
-    const row = { ...fields, items, ...totals };
+    const { id, quote_options: rawOptions, annexes: rawAnnexes, ...fields } = input;
+    const row: DocInsert & typeof fields = {
+      ...fields,
+      items,
+      ...totals,
+      body: fields.kind === "contract" ? normalizeRich(fields.body) : "",
+      quote_options: null,
+      annexes: [],
+    };
     if (row.kind === "quote") {
-      // 결제 조건 rule (공급가 500만원 미만 = 선금 100%) is applied here too, so the saved
-      // terms always match the saved totals when the plan is "auto".
-      const plan = row.options.payment_plan ?? planOf(row.payment_terms, totals.subtotal);
-      if (plan === "auto") row.payment_terms = autoPaymentTerms(totals.subtotal);
-      const deposit = planDeposit(plan, totals.subtotal, row.payment_terms);
-      row.options = { payment_plan: plan, ...(deposit === null ? {} : { deposit_percent: deposit }) };
+      if (rawOptions && rawOptions.length >= 2) {
+        // 안별 견적: every option is priced on its own (500만원 rule on its own 공급가);
+        // the legacy columns mirror the first option so list/number/totals keep working.
+        const seen = new Set<string>();
+        const opts = rawOptions.map((o, i) => {
+          let oid = o.id && /^[\w-]{1,64}$/.test(o.id) ? o.id : randomUUID();
+          if (seen.has(oid)) oid = randomUUID();
+          seen.add(oid);
+          return priceOption({
+            id: oid,
+            name: o.name || optionLetter(i),
+            summary: o.summary,
+            items: o.items,
+            payment_plan: o.payment_plan ?? null,
+            payment_terms: o.payment_terms,
+          });
+        });
+        const first = opts[0];
+        row.items = first.items;
+        row.subtotal = first.subtotal;
+        row.vat = first.vat;
+        row.total = first.total;
+        row.payment_terms = first.payment_terms;
+        row.options = {
+          payment_plan: first.payment_plan,
+          ...(first.deposit_percent === undefined ? {} : { deposit_percent: first.deposit_percent }),
+        };
+        row.quote_options = opts;
+      } else {
+        // 결제 조건 rule (공급가 500만원 미만 = 선금 100%) is applied here too, so the saved
+        // terms always match the saved totals when the plan is "auto".
+        const plan = row.options.payment_plan ?? planOf(row.payment_terms, totals.subtotal);
+        if (plan === "auto") row.payment_terms = autoPaymentTerms(totals.subtotal);
+        const deposit = planDeposit(plan, totals.subtotal, row.payment_terms);
+        row.options = { payment_plan: plan, ...(deposit === null ? {} : { deposit_percent: deposit }) };
+      }
+    } else {
+      const self = { ...(id ? await repo.get(id) : null), ...row, id: id ?? "" } as DocumentRow;
+      row.annexes = await buildAnnexes(repo, rawAnnexes, self);
     }
     if (id) {
       const doc = await repo.update(id, row, ["draft"]);
@@ -193,9 +273,11 @@ export async function sendDocument(id: string): Promise<Ok<{ doc: DocumentRow; u
     if (!current.items.length && current.kind === "quote") return { ok: false, error: "품목을 하나 이상 넣어 주세요." };
     const settings = await repo.settings();
     const provider = providerFromSettings(settings);
+    // "견적서 첨부" annexes are re-read from their quote one last time and frozen with the send.
+    const annexes = current.annexes.length ? await refreshAnnexes(repo, current.annexes, current) : current.annexes;
     const doc = await repo.update(
       id,
-      { status: "sent", sent_at: new Date().toISOString(), provider },
+      { status: "sent", sent_at: new Date().toISOString(), provider, ...(current.annexes.length ? { annexes } : {}) },
       ["draft"],
     );
     if (!doc) return { ok: false, error: "이미 발송된 문서예요." };
@@ -251,23 +333,37 @@ export async function newVersion(id: string): Promise<Ok<{ doc: DocumentRow }> |
   }
 }
 
-/** "계약서 만들기": client, items and totals from the quote + the default contract template. */
-export async function contractFromQuote(quoteId: string): Promise<Ok<{ doc: DocumentRow }> | Fail> {
+/**
+ * "계약서 만들기": client, items and totals from the quote + the default contract template.
+ * A multi-option quote uses its approved option, or `optionId` (the admin picks one) while
+ * it isn't approved yet. The quote is attached as 별첨 1 ("견적서 첨부").
+ */
+export async function contractFromQuote(
+  quoteId: string,
+  optionId?: string | null,
+): Promise<Ok<{ doc: DocumentRow }> | (Fail & { needsOption?: boolean })> {
   try {
     const { repo } = await context();
     const quote = await repo.get(quoteId);
     if (!quote || quote.kind !== "quote") return { ok: false, error: "견적서를 찾지 못했어요." };
+    let option = null as ReturnType<typeof approvedOption>;
+    if (isMultiOption(quote)) {
+      option = approvedOption(quote) ?? optionsOf(quote).find((o) => o.id === optionId) ?? null;
+      if (!option) return { ok: false, error: "어느 안으로 계약서를 만들지 골라 주세요.", needsOption: true };
+    }
+    const base = option ?? quote;
     const settings = await repo.settings();
     const provider = providerFromSettings(settings);
-    // 선금 % follows the quote's payment plan (100 / 70 / 50), not the settings default.
+    // 선금 % follows the quote's (option's) payment plan (100 / 70 / 50), not the settings default.
     const deposit =
-      quote.options.deposit_percent ??
-      depositFromTerms(quote.payment_terms) ??
-      autoDepositPercent(quote.subtotal);
+      (option ? option.deposit_percent : quote.options.deposit_percent) ??
+      depositFromTerms(base.payment_terms) ??
+      autoDepositPercent(base.subtotal);
     const options = {
       deposit_percent: deposit,
       warranty_months: settings.warranty_months,
       court: settings.court,
+      ...(option ? { quote_option: { id: option.id, name: option.name } } : {}),
     };
     const title = quote.title || "외주 개발";
     const doc = await repo.insert({
@@ -277,20 +373,49 @@ export async function contractFromQuote(quoteId: string): Promise<Ok<{ doc: Docu
       title: title.slice(0, 120),
       issue_date: todayKst(),
       valid_until: null,
+      items: base.items,
+      subtotal: base.subtotal,
+      vat: base.vat,
+      total: base.total,
+      quote_options: null,
       notes: "",
       payment_terms: "",
       options,
+      annexes: [
+        { id: randomUUID(), title: "견적서", kind: "quote", body: "", quote: annexQuoteFrom(quote, option?.id ?? null) },
+      ],
       body: contractTemplate({
         providerName: provider.company_name,
         clientName: quote.recipient_company || quote.recipient_name,
         title: quote.title,
-        total: quote.total,
+        total: base.total,
         depositPercent: options.deposit_percent,
         warrantyMonths: options.warranty_months,
         court: options.court,
         termStart: null,
         termEnd: null,
       }),
+    });
+    return { ok: true, doc };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * "복사해서 새로 작성": a new draft of the same kind with the same client, recipient,
+ * items/options, terms, body and annexes; new number, issued today. Never copies
+ * signatures, token, sent/viewed/signed fields, the snapshot, the hash or the approved 안.
+ */
+export async function duplicateDocument(id: string): Promise<Ok<{ doc: DocumentRow }> | Fail> {
+  try {
+    const { repo } = await context();
+    const src = await repo.get(id);
+    if (!src) return { ok: false, error: "문서를 찾지 못했어요." };
+    const settings = await repo.settings();
+    const doc = await repo.insert({
+      ...copyContent(src, settings.quote_valid_days),
+      annexes: src.annexes.map((a) => ({ ...a, id: randomUUID() })),
     });
     return { ok: true, doc };
   } catch (error) {
@@ -386,5 +511,60 @@ function copyContent(doc: DocumentRow, validDays = 30): DocInsert {
     payment_terms: doc.payment_terms,
     body: doc.body,
     options: doc.options,
+    annexes: doc.annexes,
+    quote_options: doc.quote_options,
   };
+}
+
+type AnnexInput = z.infer<typeof annexSchema>;
+
+/** Browser annex list → stored annexes (sanitized text, rebuilt quote snapshots). */
+async function buildAnnexes(repo: DocRepo, list: AnnexInput[], self: DocumentRow): Promise<DocumentAnnex[]> {
+  const seen = new Set<string>();
+  const annexes: DocumentAnnex[] = list.map((a) => {
+    let aid = a.id && /^[\w-]{1,64}$/.test(a.id) ? a.id : randomUUID();
+    if (seen.has(aid)) aid = randomUUID();
+    seen.add(aid);
+    return {
+      id: aid,
+      title: a.title,
+      kind: a.kind,
+      body: normalizeRich(a.body, 30000),
+      quote:
+        a.kind === "quote"
+          ? {
+              ...annexQuoteFrom(self, null),
+              quote_id: a.quote?.quote_id ?? null,
+              option_id: a.quote?.option_id ?? null,
+            }
+          : null,
+    };
+  });
+  return refreshAnnexes(repo, annexes, self);
+}
+
+/** Re-read each "견적서 첨부" source (the linked quote, or the contract's own items). */
+async function refreshAnnexes(repo: DocRepo, annexes: DocumentAnnex[], self: DocumentRow): Promise<DocumentAnnex[]> {
+  const cache = new Map<string, DocumentRow | null>();
+  const out: DocumentAnnex[] = [];
+  for (const annex of annexes) {
+    if (annex.kind !== "quote") {
+      out.push({ ...annex, quote: null });
+      continue;
+    }
+    const ref = annex.quote ?? null;
+    if (!ref?.quote_id) {
+      out.push({ ...annex, quote: annexQuoteFrom(self, null) });
+      continue;
+    }
+    if (!cache.has(ref.quote_id)) cache.set(ref.quote_id, await repo.get(ref.quote_id).catch(() => null));
+    const source = cache.get(ref.quote_id);
+    if (!source || source.kind !== "quote") {
+      // Source quote deleted: keep the last snapshot rather than silently emptying the annex.
+      out.push(annex);
+      continue;
+    }
+    out.push({ ...annex, quote: annexQuoteFrom(source, ref.option_id ?? null) });
+  }
+  return out;
 }

@@ -316,7 +316,175 @@
   flex-wrap: wrap;
 }
 
+/* 안별 견적: option cards (side by side on desktop, stacked on mobile) */
+.docv-options {
+  display: grid;
+  gap: 12px;
+}
+
+.docv-options-title {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.docv-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.docv-option {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1.5px solid var(--line);
+}
+
+.docv-option.is-approved {
+  border-color: #3558e8;
+  box-shadow: 0 0 0 3px rgba(53, 88, 232, 0.12);
+}
+
+.docv-option.is-other {
+  opacity: 0.6;
+}
+
+.docv-option header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.docv-option h3 {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.docv-option-mark {
+  font-size: 12px;
+  font-weight: 700;
+  color: #3558e8;
+  border: 1.5px solid #3558e8;
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.docv-option-summary {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #4a504c;
+}
+
+.docv-option dl {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.docv-option dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.docv-option dt {
+  color: #6c726d;
+}
+
+.docv-option dl .is-total {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.docv-option dl .is-total dt {
+  color: inherit;
+}
+
+.docv-option-terms {
+  font-size: 13px;
+  color: #4a504c;
+}
+
+.docv-option-count {
+  font-size: 12px;
+  color: #8a908b;
+}
+
+.docv-option-pick {
+  width: 100%;
+}
+
+/* Option choice inside the sign dialog */
+.docv-pick {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.docv-pick legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.docv-pick legend em {
+  font-style: normal;
+  font-size: 12px;
+  color: #a5301f;
+  margin-left: 4px;
+}
+
+.docv-pick-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.docv-pick-row + .docv-pick-row {
+  margin-top: 6px;
+}
+
+.docv-pick-row.is-on {
+  border-color: #3558e8;
+  background: #f2f5ff;
+}
+
+.docv-field .docv-pick-row input {
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: #3558e8;
+}
+
+.docv-pick-name {
+  font-weight: 700;
+}
+
+.docv-pick-total {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 640px) {
+  .docv-options {
+    padding: 0 16px;
+  }
+
   .docv-bar-inner {
     padding: 12px 16px;
   }

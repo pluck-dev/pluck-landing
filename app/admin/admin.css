@@ -1355,3 +1355,88 @@ a.adm-kpi:hover {
     max-height: none;
   }
 }
+
+/* 0006: 안별 견적 tabs, 별첨 list, contract editor, option chooser */
+.adm-doc-variants,
+.adm-doc-options-cta {
+  display: grid;
+  gap: 12px;
+}
+.adm-doc-option-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm-doc-option-tab {
+  display: grid;
+  gap: 2px;
+  min-width: 120px;
+  padding: 8px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adm-doc-option-tab span {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.adm-doc-option-tab.is-active {
+  border-color: var(--ink);
+  background: #fff;
+  box-shadow: 0 1px 0 var(--ink);
+}
+.adm-doc-option-tab.is-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  border-style: dashed;
+}
+.adm-doc-option-tools {
+  flex-wrap: wrap;
+}
+.adm-doc-annexes {
+  display: grid;
+  gap: 12px;
+}
+.adm-doc-annex-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.adm-doc-annex {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.adm-doc-annex-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.adm-doc-annex-head .adm-doc-item-tools {
+  display: flex;
+}
+.adm-doc-annex-n {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.adm-doc-pick {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  border: 1.5px solid var(--ink);
+}
+.adm-doc-approved strong {
+  color: #3558e8;
+}

@@ -82,6 +82,10 @@ function normalize(row: DocumentRow): DocumentRow {
     total: Number(row.total),
     items: Array.isArray(row.items) ? row.items : [],
     options: row.options ?? {},
+    // 0006 columns: absent before the migration is applied → same as "none".
+    annexes: Array.isArray(row.annexes) ? row.annexes : [],
+    quote_options: Array.isArray(row.quote_options) ? row.quote_options : null,
+    selected_option: row.selected_option ?? null,
   };
 }
 
@@ -251,7 +255,7 @@ const CONTENT_KEYS: (keyof DocumentRow)[] = [
   "kind", "number", "version", "title", "recipient_company", "recipient_name",
   "recipient_email", "recipient_phone", "recipient_address", "issue_date", "valid_until",
   "term_start", "term_end", "items", "subtotal", "vat", "total", "currency", "notes",
-  "payment_terms", "body", "options", "public_token",
+  "payment_terms", "body", "options", "annexes", "quote_options", "public_token",
 ];
 
 class FixtureRepo implements DocRepo {
@@ -271,15 +275,17 @@ class FixtureRepo implements DocRepo {
 
   async list() {
     const d = await this.read();
-    return [...d.documents].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return [...d.documents].map(normalize).sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
 
   async get(id: string) {
-    return (await this.read()).documents.find((x) => x.id === id) ?? null;
+    const doc = (await this.read()).documents.find((x) => x.id === id);
+    return doc ? normalize(doc) : null;
   }
 
   async byToken(token: string) {
-    return (await this.read()).documents.find((x) => x.public_token === token) ?? null;
+    const doc = (await this.read()).documents.find((x) => x.public_token === token);
+    return doc ? normalize(doc) : null;
   }
 
   async insert(row: DocInsert) {
@@ -326,6 +332,9 @@ class FixtureRepo implements DocRepo {
       payment_terms: "",
       body: "",
       options: {},
+      annexes: [],
+      quote_options: null,
+      selected_option: null,
       provider: null,
       public_token: randomBytes(24).toString("base64url"),
       view_count: 0,
@@ -354,6 +363,14 @@ class FixtureRepo implements DocRepo {
     const changed = CONTENT_KEYS.some((k) => JSON.stringify(old[k]) !== JSON.stringify(next[k]));
     if (old.status !== "draft" && (changed || JSON.stringify(old.provider) !== JSON.stringify(next.provider))) {
       throw new Error(`문서 저장: document ${old.number} is ${old.status}, its content can no longer change`);
+    }
+    // selected_option: once, while a sent/viewed document is being signed (0006 trigger).
+    if (
+      old.status !== "draft" &&
+      JSON.stringify(old.selected_option ?? null) !== JSON.stringify(next.selected_option ?? null) &&
+      !(["sent", "viewed"].includes(old.status) && next.status === "signed" && !old.selected_option && !old.signed_at)
+    ) {
+      throw new Error(`문서 저장: document ${old.number} selected option is frozen`);
     }
     if (old.status === "void" && next.status !== "void") throw new Error(`문서 저장: document ${old.number} is void`);
     if (old.status === "signed" && !["signed", "void"].includes(next.status)) {

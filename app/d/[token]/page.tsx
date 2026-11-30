@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { after, connection } from "next/server";
 import { DocumentPaper } from "@/components/documents/paper";
-import { documentPasscode, isExpired, kindLabels, longDate, statusLabel } from "@/lib/documents/format";
+import { documentPasscode, formatWon, isExpired, kindLabels, longDate, statusLabel } from "@/lib/documents/format";
 import { publicRepo } from "@/lib/documents/repo";
 import {
   clientIp,
@@ -19,7 +19,8 @@ import {
   verifyRenderTicket,
 } from "@/lib/documents/service";
 import { DocumentGate } from "./gate";
-import { PrintButton, SignFlow, SignTrigger } from "./sign-flow";
+import { optionsOf, withRo } from "@/lib/documents/options";
+import { OptionPickButton, PrintButton, SignFlow, SignTrigger } from "./sign-flow";
 import "./view.css";
 
 export const metadata: Metadata = {
@@ -114,6 +115,8 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   const signable = (doc.status === "sent" || doc.status === "viewed") && !expired;
   const client = signatures.find((s) => s.role === "client");
   const signLabel = doc.kind === "quote" ? "승인하기" : "서명하기";
+  const options = optionsOf(doc);
+  const choices = options.map((o) => ({ id: o.id, name: o.name, total: o.total }));
   let successor: string | null = null;
   if (doc.status === "void" && doc.superseded_by) {
     const next = await repo.get(doc.superseded_by).catch(() => null);
@@ -148,7 +151,8 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           </p>
         ) : doc.status === "signed" && client ? (
           <p className="docv-notice is-signed doc-screen-only" role="status">
-            {client.signer_name}님이 {doc.kind === "quote" ? "승인" : "서명"}을 마쳤어요. 서명된 PDF를 내려받아 보관해 주세요.
+            {client.signer_name}님이 {doc.selected_option ? `${withRo(doc.selected_option.name)} ` : ""}
+            {doc.kind === "quote" ? "승인" : "서명"}을 마쳤어요. 서명된 PDF를 내려받아 보관해 주세요.
           </p>
         ) : null}
 
@@ -165,16 +169,59 @@ export default async function DocumentPage({ params, searchParams }: Props) {
               label={signLabel}
               defaultName={doc.recipient_name}
               defaultTitle={doc.recipient_company}
+              options={choices}
             />
           )}
         </div>
+
+        {options.length > 0 && (
+          <section className="docv-options doc-screen-only" aria-label="안별 비교">
+            <h2 className="docv-options-title">
+              {doc.selected_option ? `${withRo(doc.selected_option.name)} 승인했어요` : `${options.length}가지 안을 비교해 보세요`}
+            </h2>
+            <div className="docv-options-grid">
+              {options.map((o) => {
+                const approved = doc.selected_option?.id === o.id;
+                return (
+                  <article
+                    key={o.id}
+                    className={`docv-option${approved ? " is-approved" : ""}${doc.selected_option && !approved ? " is-other" : ""}`}
+                  >
+                    <header>
+                      <h3>{o.name}</h3>
+                      {approved && <span className="docv-option-mark">승인안</span>}
+                    </header>
+                    {o.summary && <p className="docv-option-summary">{o.summary}</p>}
+                    <dl>
+                      <div>
+                        <dt>공급가액</dt>
+                        <dd>{formatWon(o.subtotal)}</dd>
+                      </div>
+                      <div>
+                        <dt>부가세</dt>
+                        <dd>{formatWon(o.vat)}</dd>
+                      </div>
+                      <div className="is-total">
+                        <dt>합계</dt>
+                        <dd>{formatWon(o.total)}</dd>
+                      </div>
+                    </dl>
+                    <p className="docv-option-terms">{o.payment_terms}</p>
+                    <p className="docv-option-count">품목 {o.items.length}개 · 아래 문서에서 자세히</p>
+                    {signable && <OptionPickButton optionId={o.id} label={`${withRo(o.name)} 승인`} />}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         <div className="docv-sheet">{paper}</div>
 
         {signable && (
           <div className="docv-end doc-screen-only">
             <p>끝까지 읽으셨다면 {doc.kind === "quote" ? "승인" : "서명"}해 주세요.</p>
-            <SignTrigger label={signLabel} />
+            <SignTrigger label={options.length ? "안을 골라 승인하기" : signLabel} />
           </div>
         )}
 

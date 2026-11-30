@@ -1,10 +1,14 @@
 import "./document.css";
 import type {
+  AnnexQuote,
+  DocumentAnnex,
   DocumentItem,
   DocumentKind,
   DocumentOptions,
   DocumentProvider,
   DocumentStatus,
+  QuoteOption,
+  SelectedOption,
 } from "@/lib/supabase/types";
 import {
   documentNumber,
@@ -15,6 +19,7 @@ import {
   kstStamp,
   longDate,
 } from "@/lib/documents/format";
+import { annexHeading, isMultiOption, withRo } from "@/lib/documents/options";
 import { DocumentBody } from "./body";
 import { QrSvg } from "./qr";
 
@@ -46,6 +51,9 @@ export type PaperDoc = {
   payment_terms: string;
   body: string;
   options: DocumentOptions;
+  annexes: DocumentAnnex[];
+  quote_options: QuoteOption[] | null;
+  selected_option: SelectedOption | null;
   signed_at: string | null;
   content_hash: string | null;
 };
@@ -75,6 +83,9 @@ export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: 
   const seal = providerSig?.image ?? providerSeal ?? null;
   const number = documentNumber(doc.number, doc.version);
   const kindLabel = kindLabels[doc.kind];
+  const multi = isMultiOption(doc);
+  const options = multi ? (doc.quote_options as QuoteOption[]) : [];
+  const annexes = doc.kind === "contract" && Array.isArray(doc.annexes) ? doc.annexes : [];
 
   return (
     <article className={`doc-paper doc-${doc.kind} is-${doc.status}`} lang="ko">
@@ -114,10 +125,40 @@ export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: 
 
       {doc.kind === "quote" ? (
         <>
-          <Items doc={doc} />
-          <Terms doc={doc} />
+          {multi ? (
+            <>
+              {options.map((option, i) => (
+                <OptionBlock
+                  key={option.id}
+                  option={option}
+                  index={i}
+                  approved={doc.selected_option?.id === option.id}
+                  decided={Boolean(doc.selected_option)}
+                />
+              ))}
+              {doc.notes && (
+                <section className="doc-terms">
+                  <div className="doc-term">
+                    <h2>비고</h2>
+                    <p>{doc.notes}</p>
+                  </div>
+                </section>
+              )}
+            </>
+          ) : (
+            <>
+              <Items doc={doc} />
+              <Terms doc={doc} />
+            </>
+          )}
           <section className="doc-sign-area" aria-label="승인">
-            <p className="doc-sign-lead">위 견적 내용을 확인하고 승인합니다.</p>
+            <p className="doc-sign-lead">
+              {!multi
+                ? "위 견적 내용을 확인하고 승인합니다."
+                : doc.selected_option
+                  ? `위 견적 중 ${withRo(doc.selected_option.name)} 확인하고 승인합니다.`
+                  : "위 견적 중 선택한 안으로 확인하고 승인합니다."}
+            </p>
             <div className="doc-sigs">
               <SignatureBlock
                 role="공급자"
@@ -167,12 +208,15 @@ export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: 
             </div>
           </section>
           {doc.signed_at && doc.content_hash && <Audit doc={doc} signatures={signatures} />}
-          {doc.items.length > 0 && (
-            <section className="doc-annex">
-              <h2 className="doc-annex-title">별첨. 견적 내역</h2>
-              <Items doc={doc} />
-            </section>
-          )}
+          {annexes.length > 0
+            ? annexes.map((annex, i) => <Annex key={annex.id} annex={annex} index={i} />)
+            : // Before 0006 every contract printed its items as one unnumbered 별첨.
+              doc.items.length > 0 && (
+                <section className="doc-annex">
+                  <h2 className="doc-annex-title">별첨. 견적 내역</h2>
+                  <Items doc={doc} />
+                </section>
+              )}
         </>
       )}
 
@@ -225,15 +269,118 @@ function QuoteTop({
         <ProviderTable provider={provider} seal={seal} />
       </section>
 
-      <div className="doc-sum">
-        <span className="doc-sum-label">
-          합계 금액
-          <small>부가세 포함</small>
-        </span>
-        <span className="doc-sum-korean">{koreanAmount(doc.total)}</span>
-        <span className="doc-sum-number">₩{formatNumber(doc.total)}</span>
-      </div>
+      {isMultiOption(doc) ? (
+        <OptionCompare doc={doc} />
+      ) : (
+        <div className="doc-sum">
+          <span className="doc-sum-label">
+            합계 금액
+            <small>부가세 포함</small>
+          </span>
+          <span className="doc-sum-korean">{koreanAmount(doc.total)}</span>
+          <span className="doc-sum-number">₩{formatNumber(doc.total)}</span>
+        </div>
+      )}
     </>
+  );
+}
+
+/** 안별 합계 비교 (multi-option quotes): one row per option, the approved one marked. */
+function OptionCompare({ doc }: { doc: PaperDoc }) {
+  const options = doc.quote_options ?? [];
+  return (
+    <table className="doc-compare">
+      <caption>안별 합계 비교</caption>
+      <thead>
+        <tr>
+          <th scope="col">안</th>
+          <th scope="col">공급가액</th>
+          <th scope="col">부가세</th>
+          <th scope="col">합계 (부가세 포함)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {options.map((o) => {
+          const approved = doc.selected_option?.id === o.id;
+          return (
+            <tr key={o.id} className={approved ? "is-approved" : undefined}>
+              <th scope="row">
+                {o.name}
+                {approved && <span className="doc-approved-mark">승인안</span>}
+              </th>
+              <td>{formatWon(o.subtotal)}</td>
+              <td>{formatWon(o.vat)}</td>
+              <td className="doc-compare-total">{formatWon(o.total)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function OptionBlock({
+  option,
+  index,
+  approved,
+  decided,
+}: {
+  option: QuoteOption;
+  index: number;
+  approved: boolean;
+  decided: boolean;
+}) {
+  return (
+    <section
+      className={`doc-option${approved ? " is-approved" : ""}${decided && !approved ? " is-other" : ""}`}
+      aria-label={option.name}
+      data-option-index={index}
+    >
+      <div className="doc-option-head">
+        <h2 className="doc-option-name">{option.name}</h2>
+        {approved && <span className="doc-approved-mark">승인안</span>}
+        <span className="doc-option-total">₩{formatNumber(option.total)}</span>
+      </div>
+      {option.summary && <p className="doc-option-summary">{option.summary}</p>}
+      <ItemsTable items={option.items} subtotal={option.subtotal} vat={option.vat} total={option.total} />
+      {option.payment_terms && (
+        <div className="doc-term doc-option-terms">
+          <h2>결제 조건</h2>
+          <p>{option.payment_terms}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Annex({ annex, index }: { annex: DocumentAnnex; index: number }) {
+  return (
+    <section className="doc-annex doc-annex-page" aria-label={annexHeading(index, annex.title)}>
+      <h2 className="doc-annex-heading">{annexHeading(index, annex.title)}</h2>
+      {annex.body && <DocumentBody body={annex.body} />}
+      {annex.kind === "quote" && annex.quote && <AnnexQuoteView quote={annex.quote} />}
+    </section>
+  );
+}
+
+function AnnexQuoteView({ quote }: { quote: AnnexQuote }) {
+  const source = quote.quote_id
+    ? `견적서 ${documentNumber(quote.number, quote.version)}${quote.option_name ? ` · ${quote.option_name}` : ""}`
+    : "견적 내역";
+  return (
+    <div className="doc-annex-quote">
+      <p className="doc-annex-source">
+        {source}
+        {quote.title ? ` · ${quote.title}` : ""}
+      </p>
+      <ItemsTable items={quote.items} subtotal={quote.subtotal} vat={quote.vat} total={quote.total} />
+      {quote.payment_terms && (
+        <div className="doc-term doc-option-terms">
+          <h2>결제 조건</h2>
+          <p>{quote.payment_terms}</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -320,6 +467,20 @@ function ContractTop({ doc, provider }: { doc: PaperDoc; provider: DocumentProvi
 }
 
 function Items({ doc }: { doc: PaperDoc }) {
+  return <ItemsTable items={doc.items} subtotal={doc.subtotal} vat={doc.vat} total={doc.total} />;
+}
+
+function ItemsTable({
+  items,
+  subtotal,
+  vat,
+  total,
+}: {
+  items: DocumentItem[];
+  subtotal: number;
+  vat: number;
+  total: number;
+}) {
   return (
     <>
       <table className="doc-items">
@@ -342,8 +503,8 @@ function Items({ doc }: { doc: PaperDoc }) {
           </tr>
         </thead>
         <tbody>
-          {doc.items.length ? (
-            doc.items.map((item, i) => (
+          {items.length ? (
+            items.map((item, i) => (
               <tr key={i}>
                 <td className="t-c" data-label="번호">{i + 1}</td>
                 <td className="t-name" data-label="품목">
@@ -367,15 +528,15 @@ function Items({ doc }: { doc: PaperDoc }) {
         <tbody>
           <tr>
             <th scope="row">공급가액</th>
-            <td>{formatWon(doc.subtotal)}</td>
+            <td>{formatWon(subtotal)}</td>
           </tr>
           <tr>
             <th scope="row">부가세 (10%)</th>
-            <td>{formatWon(doc.vat)}</td>
+            <td>{formatWon(vat)}</td>
           </tr>
           <tr className="is-total">
             <th scope="row">합계</th>
-            <td>{formatWon(doc.total)}</td>
+            <td>{formatWon(total)}</td>
           </tr>
         </tbody>
       </table>

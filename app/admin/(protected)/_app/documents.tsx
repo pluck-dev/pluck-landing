@@ -3,9 +3,10 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import { DocumentPaper, type PaperDoc } from "@/components/documents/paper";
 import { QrSvg } from "@/components/documents/qr";
+import { RichEditor } from "@/components/documents/rich-editor";
 import { SignaturePad, type SignaturePadHandle } from "@/components/documents/signature-pad";
 import {
   addDays,
@@ -27,11 +28,30 @@ import {
   todayKst,
   type PaymentPlan,
 } from "@/lib/documents/format";
+import {
+  ANNEX_MAX,
+  ANNEX_PRESET_LABELS,
+  annexHeading,
+  annexQuoteFrom,
+  approvedOption,
+  isMultiOption,
+  listTotalLabel,
+  listTotalValue,
+  newAnnexId,
+  optionLetter,
+  optionsOf,
+  priceOption,
+  SCOPE_TEMPLATE,
+  withRo,
+  type AnnexPreset,
+} from "@/lib/documents/options";
+import { annexMentions } from "@/lib/documents/rich";
 import { CONTRACT_TEMPLATE_NOTE, contractTemplate } from "@/lib/documents/template";
 import { matches } from "@/lib/crm/derive";
 import { SITE_URL } from "@/lib/site";
 import {
   DOCUMENT_STATUSES,
+  type DocumentAnnex,
   type DocumentKind,
   type DocumentProvider,
   type DocumentRow,
@@ -41,6 +61,7 @@ import {
 import {
   contractFromQuote,
   deleteDraft,
+  duplicateDocument,
   loadDocumentDetail,
   loadDocuments,
   newVersion,
@@ -103,7 +124,11 @@ export function DocumentListView() {
   }, [byKind]);
   const rows = useMemo(() => {
     const value = (d: DocumentRow) =>
-      sort.key === "customer" ? d.recipient_company || d.recipient_name : d[sort.key];
+      sort.key === "customer"
+        ? d.recipient_company || d.recipient_name
+        : sort.key === "total"
+          ? listTotalValue(d)
+          : d[sort.key];
     return byKind
       .filter((d) => !status || d.status === status)
       .filter((d) => matches(q.trim(), d.number, d.title, d.recipient_company, d.recipient_name))
@@ -181,6 +206,9 @@ export function DocumentListView() {
                 <th scope="col">상태</th>
                 <th scope="col" className="adm-num">열람</th>
                 <SortTh label="발행일" k="issue_date" sort={sort} onSort={onSort} />
+                <th scope="col">
+                  <span className="sr-only">작업</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -196,12 +224,22 @@ export function DocumentListView() {
                     {d.recipient_company || d.recipient_name || "-"}
                     <span className="adm-sub">{d.title || "건명 없음"}</span>
                   </td>
-                  <td className="adm-num adm-nowrap">{formatWon(d.total)}</td>
+                  <td className="adm-num adm-nowrap">
+                    {listTotalLabel(d)}
+                    {isMultiOption(d) && (
+                      <span className="adm-sub">
+                        {d.selected_option ? `${d.selected_option.name} 승인` : `${optionsOf(d).length}개 안`}
+                      </span>
+                    )}
+                  </td>
                   <td>
                     <StatusBadge kind={d.kind} status={d.status} />
                   </td>
                   <td className="adm-num">{d.view_count || "-"}</td>
                   <td className="adm-nowrap adm-muted">{fmtDate(d.issue_date)}</td>
+                  <td className="adm-nowrap">
+                    <DuplicateButton doc={d} compact />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -217,11 +255,64 @@ export function DocumentListView() {
   );
 }
 
+/** "복사해서 새로 작성": new draft (new number, today) → opens its editor. */
+function DuplicateButton({ doc, compact = false }: { doc: DocumentRow; compact?: boolean }) {
+  const qc = useQueryClient();
+  const { toast } = useAdmin();
+  const [busy, start] = useTransition();
+  return (
+    <button
+      type="button"
+      className={compact ? "adm-btn adm-btn-sm adm-btn-ghost" : "adm-btn"}
+      disabled={busy}
+      title="같은 고객·내용으로 새 작성 중 문서를 만들어요 (서명·발송 기록은 복사 안 함)"
+      aria-label={`${documentNumber(doc.number, doc.version)} 복사해서 새로 작성`}
+      onClick={() =>
+        start(async () => {
+          const r = await duplicateDocument(doc.id);
+          if (!r.ok) {
+            toast(r.error, "error");
+            return;
+          }
+          await qc.invalidateQueries({ queryKey: DOCS_KEY });
+          navigate(`/admin/documents/${r.doc.id}`);
+          toast(`${documentNumber(r.doc.number, r.doc.version)} 으로 복사했어요. 고쳐서 발송하세요.`);
+        })
+      }
+    >
+      <Copy size={14} aria-hidden="true" /> {compact ? "복사" : "복사해서 새로 작성"}
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Editor / detail
 // ---------------------------------------------------------------------------
 
 type FormItem = { key: string; name: string; description: string; qty: string; unit: string; unit_price: string };
+
+/** One 안 of a quote. A single-option quote (and every contract) has exactly one. */
+type FormVariant = {
+  key: string;
+  id: string;
+  name: string;
+  summary: string;
+  items: FormItem[];
+  /** 결제 조건 select. "auto" = text follows this option's 공급가 (500만원 rule). */
+  payment_plan: PaymentPlan;
+  payment_terms: string;
+};
+
+type FormAnnex = {
+  key: string;
+  id: string;
+  title: string;
+  kind: DocumentAnnex["kind"];
+  body: string;
+  /** kind quote: the source quote (null = this contract's own 견적 내역) and its 안. */
+  quote_id: string | null;
+  option_id: string | null;
+};
 
 type Form = {
   kind: DocumentKind;
@@ -238,22 +329,57 @@ type Form = {
   valid_until: string;
   term_start: string;
   term_end: string;
-  items: FormItem[];
+  variants: FormVariant[];
+  /** Index of the 안 being edited. */
+  active: number;
   notes: string;
-  payment_terms: string;
-  /** Quote: 결제 조건 select. "auto" = text follows the 공급가 (500만원 rule). */
-  payment_plan: PaymentPlan;
   body: string;
+  annexes: FormAnnex[];
   deposit_percent: string;
   warranty_months: string;
   court: string;
+  quote_option: { id: string; name: string } | null;
 };
 
 let seq = 0;
 const key = () => `i${++seq}`;
 const blankItem = (): FormItem => ({ key: key(), name: "", description: "", qty: "1", unit: "식", unit_price: "" });
+const variantId = () => newAnnexId();
+
+function formItems(items: DocumentRow["items"]): FormItem[] {
+  return items.map((i) => ({
+    key: key(),
+    name: i.name,
+    description: i.description,
+    qty: String(i.qty),
+    unit: i.unit,
+    unit_price: String(i.unit_price),
+  }));
+}
 
 function formFrom(doc: DocumentRow): Form {
+  const variants: FormVariant[] = isMultiOption(doc)
+    ? optionsOf(doc).map((o) => ({
+        key: key(),
+        id: o.id,
+        name: o.name,
+        summary: o.summary,
+        items: formItems(o.items),
+        payment_plan: planOf(o.payment_terms, o.subtotal, o.payment_plan),
+        payment_terms: o.payment_terms,
+      }))
+    : [
+        {
+          key: key(),
+          id: variantId(),
+          name: "",
+          summary: "",
+          items: formItems(doc.items),
+          payment_plan:
+            doc.kind === "quote" ? planOf(doc.payment_terms, doc.subtotal, doc.options.payment_plan) : "custom",
+          payment_terms: doc.payment_terms,
+        },
+      ];
   return {
     kind: doc.kind,
     title: doc.title,
@@ -269,21 +395,23 @@ function formFrom(doc: DocumentRow): Form {
     valid_until: doc.valid_until ?? "",
     term_start: doc.term_start ?? "",
     term_end: doc.term_end ?? "",
-    items: doc.items.map((i) => ({
-      key: key(),
-      name: i.name,
-      description: i.description,
-      qty: String(i.qty),
-      unit: i.unit,
-      unit_price: String(i.unit_price),
-    })),
+    variants,
+    active: 0,
     notes: doc.notes,
-    payment_terms: doc.payment_terms,
-    payment_plan: planOf(doc.payment_terms, doc.subtotal, doc.options.payment_plan),
     body: doc.body,
+    annexes: doc.annexes.map((a) => ({
+      key: key(),
+      id: a.id,
+      title: a.title,
+      kind: a.kind,
+      body: a.body,
+      quote_id: a.quote?.quote_id ?? null,
+      option_id: a.quote?.option_id ?? null,
+    })),
     deposit_percent: String(doc.options.deposit_percent ?? 50),
     warranty_months: String(doc.options.warranty_months ?? 3),
     court: doc.options.court ?? "서울중앙지방법원",
+    quote_option: doc.options.quote_option ?? null,
   };
 }
 
@@ -305,14 +433,25 @@ function newForm(kind: DocumentKind, settings: DocumentSettingsRow): Form {
     valid_until: kind === "quote" ? addDays(today, settings.quote_valid_days) : "",
     term_start: "",
     term_end: "",
-    items: [blankItem()],
+    variants: [
+      {
+        key: key(),
+        id: variantId(),
+        name: "",
+        summary: "",
+        items: [blankItem()],
+        payment_plan: kind === "quote" ? "auto" : "custom",
+        payment_terms: kind === "quote" ? autoPaymentTerms(0) : "",
+      },
+    ],
+    active: 0,
     notes: "",
-    payment_terms: kind === "quote" ? autoPaymentTerms(0) : "",
-    payment_plan: kind === "quote" ? "auto" : "custom",
     body: "",
+    annexes: [],
     deposit_percent: String(deposit),
     warranty_months: String(settings.warranty_months),
     court: settings.court,
+    quote_option: null,
   };
   if (kind === "contract") form.body = templateFor(form, settings);
   return form;
@@ -323,8 +462,8 @@ const num = (v: string) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-function itemsOf(form: Form) {
-  return form.items
+function itemsOf(variant: FormVariant) {
+  return variant.items
     .filter((i) => i.name.trim() || num(i.unit_price) > 0)
     .map((i) => {
       const qty = num(i.qty);
@@ -340,14 +479,32 @@ function itemsOf(form: Form) {
     });
 }
 
-/** The terms as saved: in "auto" mode they always follow the current 공급가. */
-function termsOf(form: Form) {
-  if (form.kind !== "quote") return form.payment_terms;
-  return form.payment_plan === "auto" ? autoPaymentTerms(computeTotals(itemsOf(form)).subtotal) : form.payment_terms;
+/** The terms as saved: in "auto" mode they always follow the option's current 공급가. */
+function termsOf(kind: DocumentKind, variant: FormVariant) {
+  if (kind !== "quote") return variant.payment_terms;
+  return variant.payment_plan === "auto"
+    ? autoPaymentTerms(computeTotals(itemsOf(variant)).subtotal)
+    : variant.payment_terms;
+}
+
+const isMultiForm = (form: Form) => form.kind === "quote" && form.variants.length >= 2;
+
+/** Priced options exactly as the server will store them (preview + totals). */
+function pricedOptions(form: Form) {
+  return form.variants.map((v, i) =>
+    priceOption({
+      id: v.id,
+      name: v.name.trim() || optionLetter(i),
+      summary: v.summary.trim(),
+      items: itemsOf(v),
+      payment_plan: v.payment_plan,
+      payment_terms: termsOf(form.kind, v),
+    }),
+  );
 }
 
 function templateFor(form: Form, settings: DocumentSettingsRow) {
-  const totals = computeTotals(itemsOf(form));
+  const totals = computeTotals(itemsOf(form.variants[0]));
   return contractTemplate({
     providerName: settings.company_name || DEFAULT_PROVIDER.company_name,
     clientName: form.recipient_company || form.recipient_name,
@@ -361,7 +518,18 @@ function templateFor(form: Form, settings: DocumentSettingsRow) {
   });
 }
 
+const draftItems = (v: FormVariant) =>
+  itemsOf(v).map((i) => ({
+    name: i.name,
+    description: i.description,
+    qty: i.qty,
+    unit: i.unit,
+    unit_price: i.unit_price,
+  }));
+
 function toInput(form: Form, id: string | null): DraftInput {
+  const first = form.variants[0];
+  const multi = isMultiForm(form);
   return {
     id,
     kind: form.kind,
@@ -378,24 +546,39 @@ function toInput(form: Form, id: string | null): DraftInput {
     valid_until: form.kind === "quote" ? form.valid_until || null : null,
     term_start: form.term_start || null,
     term_end: form.term_end || null,
-    items: itemsOf(form).map((i) => ({
-      name: i.name,
-      description: i.description,
-      qty: i.qty,
-      unit: i.unit,
-      unit_price: i.unit_price,
-    })),
+    items: draftItems(first),
+    quote_options: multi
+      ? form.variants.map((v, i) => ({
+          id: v.id,
+          name: v.name.trim() || optionLetter(i),
+          summary: v.summary,
+          items: draftItems(v),
+          payment_plan: v.payment_plan,
+          payment_terms: termsOf(form.kind, v),
+        }))
+      : null,
     notes: form.notes,
-    payment_terms: termsOf(form),
+    payment_terms: termsOf(form.kind, first),
     body: form.kind === "contract" ? form.body : "",
+    annexes:
+      form.kind === "contract"
+        ? form.annexes.map((a) => ({
+            id: a.id,
+            title: a.title,
+            kind: a.kind,
+            body: a.body,
+            quote: a.kind === "quote" ? { quote_id: a.quote_id, option_id: a.option_id } : null,
+          }))
+        : [],
     options:
       form.kind === "contract"
         ? {
             deposit_percent: num(form.deposit_percent),
             warranty_months: num(form.warranty_months),
             court: form.court,
+            quote_option: form.quote_option,
           }
-        : { payment_plan: form.payment_plan },
+        : { payment_plan: first.payment_plan },
   };
 }
 
@@ -410,8 +593,25 @@ function providerFrom(settings: DocumentSettingsRow): DocumentProvider {
   };
 }
 
-function paperFromForm(form: Form, doc: DocumentRow | null): PaperDoc {
-  const items = itemsOf(form);
+function paperFromForm(form: Form, doc: DocumentRow | null, all: DocumentRow[]): PaperDoc {
+  // A sent/signed document shows exactly what was stored (frozen), never the form.
+  if (doc && doc.status !== "draft") return doc;
+  const items = itemsOf(form.variants[0]);
+  const totals = computeTotals(items);
+  const multi = isMultiForm(form);
+  const self = {
+    ...(doc ?? {}),
+    kind: form.kind,
+    id: doc?.id ?? "",
+    number: doc?.number ?? null,
+    version: doc?.version ?? 1,
+    title: form.title,
+    items,
+    ...totals,
+    payment_terms: "",
+    quote_options: null,
+    selected_option: null,
+  } as DocumentRow;
   return {
     kind: form.kind,
     number: doc?.number ?? null,
@@ -428,11 +628,26 @@ function paperFromForm(form: Form, doc: DocumentRow | null): PaperDoc {
     term_start: form.term_start || null,
     term_end: form.term_end || null,
     items,
-    ...computeTotals(items),
+    ...totals,
     notes: form.notes,
-    payment_terms: termsOf(form),
+    payment_terms: termsOf(form.kind, form.variants[0]),
     body: form.body,
     options: {},
+    quote_options: multi ? pricedOptions(form) : null,
+    selected_option: null,
+    annexes:
+      form.kind === "contract"
+        ? form.annexes.map((a) => {
+            const source = a.kind === "quote" ? (a.quote_id ? all.find((d) => d.id === a.quote_id) : self) : null;
+            return {
+              id: a.id,
+              title: a.title,
+              kind: a.kind,
+              body: a.body,
+              quote: source ? annexQuoteFrom(source, a.option_id) : null,
+            };
+          })
+        : [],
     signed_at: doc?.signed_at ?? null,
     content_hash: doc?.content_hash ?? null,
   };
@@ -557,21 +772,35 @@ function Editor({
   });
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const setItem = (i: number, patch: Partial<FormItem>) =>
-    setForm((f) => ({ ...f, items: f.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) }));
-  const moveItem = (i: number, d: -1 | 1) =>
+  // The 안 being edited (the only one for single-option quotes and contracts).
+  const active = Math.min(form.active, form.variants.length - 1);
+  const variant = form.variants[active];
+  const setVariant = (patch: Partial<FormVariant> | ((v: FormVariant) => Partial<FormVariant>)) =>
     setForm((f) => {
-      const items = [...f.items];
-      const j = i + d;
-      if (j < 0 || j >= items.length) return f;
-      [items[i], items[j]] = [items[j], items[i]];
-      return { ...f, items };
+      const i = Math.min(f.active, f.variants.length - 1);
+      return {
+        ...f,
+        variants: f.variants.map((v, j) => (j === i ? { ...v, ...(typeof patch === "function" ? patch(v) : patch) } : v)),
+      };
     });
+  const setItems = (fn: (items: FormItem[]) => FormItem[]) => setVariant((v) => ({ items: fn(v.items) }));
+  const setItem = (i: number, patch: Partial<FormItem>) =>
+    setItems((items) => items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+  const moveItem = (i: number, d: -1 | 1) =>
+    setItems((items) => {
+      const next = [...items];
+      const j = i + d;
+      if (j < 0 || j >= next.length) return items;
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  const multi = isMultiForm(form);
 
-  const items = itemsOf(form);
+  const items = itemsOf(variant);
   const totals = computeTotals(items);
   const provider = doc?.provider ?? providerFrom(settings);
-  const paper = paperFromForm(form, doc);
+  const paper = paperFromForm(form, doc, all);
+  const [pickOption, setPickOption] = useState(false);
   const signatures = detail.data?.signatures ?? [];
   const url = doc && doc.status !== "draft" ? docUrl(doc.public_token) : null;
   const quote = doc?.quote_id ? all.find((d) => d.id === doc.quote_id) : form.quote_id ? all.find((d) => d.id === form.quote_id) : null;
@@ -647,10 +876,16 @@ function Editor({
       toast(`v${r.doc.version} 을 만들었어요.`);
     });
 
-  const doContract = () =>
+  const doContract = (optionId?: string) =>
     run(async () => {
       if (!doc) return;
-      const r = await contractFromQuote(doc.id);
+      // Multi-option quote that isn't approved yet: ask which 안 first.
+      if (isMultiOption(doc) && !approvedOption(doc) && !optionId) {
+        setPickOption(true);
+        return;
+      }
+      setPickOption(false);
+      const r = await contractFromQuote(doc.id, optionId ?? null);
       if (!r.ok) throw new Error(r.error);
       await refresh();
       navigate(`/admin/documents/${r.doc.id}`);
@@ -696,10 +931,11 @@ function Editor({
           </button>
         )}
         {doc?.kind === "quote" && doc.status !== "void" && (
-          <button type="button" className="adm-btn" onClick={doContract} disabled={busy}>
+          <button type="button" className="adm-btn" onClick={() => doContract()} disabled={busy}>
             계약서 만들기
           </button>
         )}
+        {doc && <DuplicateButton doc={doc} />}
         {doc && doc.status !== "draft" && !doc.superseded_by && (
           <button type="button" className="adm-btn" onClick={doVersion} disabled={busy}>
             새 버전 만들기
@@ -750,6 +986,24 @@ function Editor({
             </span>
           ))}
         </p>
+      )}
+
+      {pickOption && doc && (
+        <div className="adm-card adm-doc-pick" role="dialog" aria-label="계약서를 만들 안 선택">
+          <p>
+            아직 승인 전인 안별 견적이에요. <strong>어느 안으로 계약서를 만들까요?</strong> 선금 비율은 그 안의 공급가 기준으로 정해져요.
+          </p>
+          <div className="adm-pair">
+            {optionsOf(doc).map((o) => (
+              <button key={o.id} type="button" className="adm-btn adm-btn-primary" disabled={busy} onClick={() => doContract(o.id)}>
+                {withRo(o.name)} 만들기 · {formatWon(o.total)}
+              </button>
+            ))}
+            <button type="button" className="adm-btn adm-btn-ghost" onClick={() => setPickOption(false)}>
+              취소
+            </button>
+          </div>
+        </div>
       )}
 
       <div className={`adm-doc-layout ${editable ? "is-edit" : "is-view"}`}>
@@ -867,13 +1121,29 @@ function Editor({
               </div>
             </section>
 
+            {form.kind === "quote" && (
+              <OptionsBar
+                form={form}
+                setForm={setForm}
+                totals={pricedOptions(form).map((o) => o.total)}
+              />
+            )}
+
             <section className="adm-card">
               <div className="adm-card-head">
-                <h2>{form.kind === "quote" ? "품목" : "견적 내역 (별첨)"}</h2>
+                <h2>
+                  {form.kind === "quote"
+                    ? multi
+                      ? `품목 · ${variant.name.trim() || optionLetter(active)}`
+                      : "품목"
+                    : form.annexes.length
+                      ? "계약 금액 내역"
+                      : "견적 내역 (별첨)"}
+                </h2>
                 <span className="adm-muted">부가세 10% 자동 계산</span>
               </div>
               <div className="adm-doc-items">
-                {form.items.map((item, i) => (
+                {variant.items.map((item, i) => (
                   <div className="adm-doc-item" key={item.key}>
                     <input
                       className="adm-input adm-doc-item-name"
@@ -914,7 +1184,7 @@ function Editor({
                         type="button"
                         className="adm-icon-btn"
                         aria-label="품목 삭제"
-                        onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, j) => j !== i) }))}
+                        onClick={() => setItems((list) => list.filter((_, j) => j !== i))}
                       >
                         <Trash2 size={14} aria-hidden="true" />
                       </button>
@@ -922,7 +1192,7 @@ function Editor({
                   </div>
                 ))}
               </div>
-              <button type="button" className="adm-btn adm-btn-sm" onClick={() => setForm((f) => ({ ...f, items: [...f.items, blankItem()] }))}>
+              <button type="button" className="adm-btn adm-btn-sm" onClick={() => setItems((list) => [...list, blankItem()])}>
                 <Plus size={14} aria-hidden="true" /> 품목 추가
               </button>
               <dl className="adm-doc-totals">
@@ -950,21 +1220,22 @@ function Editor({
                 <div className="adm-stack">
                   <div className="adm-label">
                     <div className="adm-doc-terms-head">
-                      <label htmlFor="adm-doc-terms">결제 조건</label>
+                      <label htmlFor="adm-doc-terms">
+                        결제 조건{multi ? ` · ${variant.name.trim() || optionLetter(active)}` : ""}
+                      </label>
                       <select
                         className="adm-input adm-doc-plan"
                         aria-label="결제 조건 선택"
-                        value={form.payment_plan}
+                        value={variant.payment_plan}
                         onChange={(e) => {
                           const plan = e.target.value as PaymentPlan;
-                          setForm((f) => ({
-                            ...f,
+                          setVariant((v) => ({
                             payment_plan: plan,
                             payment_terms:
                               plan === "auto"
-                                ? autoPaymentTerms(totals.subtotal)
+                                ? autoPaymentTerms(computeTotals(itemsOf(v)).subtotal)
                                 : plan === "custom"
-                                  ? termsOf(f)
+                                  ? termsOf("quote", v)
                                   : PAYMENT_TERMS[Number(plan) as 100 | 70 | 50],
                           }));
                         }}
@@ -981,12 +1252,12 @@ function Editor({
                       className="adm-input"
                       rows={2}
                       maxLength={2000}
-                      value={termsOf(form)}
-                      onChange={(e) => setForm((f) => ({ ...f, payment_terms: e.target.value, payment_plan: "custom" }))}
+                      value={termsOf("quote", variant)}
+                      onChange={(e) => setVariant({ payment_terms: e.target.value, payment_plan: "custom" })}
                     />
                     <span className="adm-footnote">
-                      {form.payment_plan === "auto"
-                        ? `자동: 공급가(VAT 별도) ${formatWon(FULL_PREPAY_UNDER)} 미만이면 선금 100%, 이상이면 50/50. 금액이 바뀌면 따라 바뀌어요.`
+                      {variant.payment_plan === "auto"
+                        ? `자동: ${multi ? "이 안의 " : ""}공급가(VAT 별도) ${formatWon(FULL_PREPAY_UNDER)} 미만이면 선금 100%, 이상이면 50/50. 금액이 바뀌면 따라 바뀌어요.`
                         : "계약서를 만들면 이 조건의 선금 비율이 계약서에 들어가요."}
                     </span>
                   </div>
@@ -1027,13 +1298,23 @@ function Editor({
                   </label>
                 </div>
                 <p className="adm-footnote">
-                  조건을 바꾸면 &lsquo;템플릿 다시 넣기&rsquo;로 조항에 반영돼요. 줄 맨 앞 <code>## </code>는 조 제목, <code>1. </code>은 항이에요.
+                  조건을 바꾸면 &lsquo;템플릿 다시 넣기&rsquo;로 조항에 반영돼요. 별첨은 본문에 &ldquo;세부 범위는 별첨 1에 따른다&rdquo;처럼 번호로 적어 주세요.
                 </p>
-                <label className="adm-label">
-                  본문
-                  <textarea className="adm-input adm-doc-body" rows={24} maxLength={60000} value={form.body} onChange={(e) => set("body", e.target.value)} />
-                </label>
+                <div className="adm-label">
+                  <span id="adm-doc-body-label">본문</span>
+                  <RichEditor
+                    value={form.body}
+                    onChange={(v) => set("body", v)}
+                    label="계약서 본문"
+                    minHeight={420}
+                    testId="contract-body"
+                  />
+                </div>
               </section>
+            )}
+
+            {form.kind === "contract" && (
+              <AnnexesCard form={form} setForm={setForm} all={all} doc={doc} />
             )}
           </form>
         ) : (
@@ -1058,6 +1339,334 @@ function Editor({
         </aside>
       </div>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 안별 견적: option tabs (add / rename / reorder / duplicate / remove)
+// ---------------------------------------------------------------------------
+
+const MAX_OPTIONS = 8;
+
+function OptionsBar({
+  form,
+  setForm,
+  totals,
+}: {
+  form: Form;
+  setForm: React.Dispatch<React.SetStateAction<Form>>;
+  totals: number[];
+}) {
+  const active = Math.min(form.active, form.variants.length - 1);
+  const v = form.variants[active];
+  const multi = form.variants.length >= 2;
+
+  const add = (copyFrom: FormVariant | null) =>
+    setForm((f) => {
+      if (f.variants.length >= MAX_OPTIONS) return f;
+      const variants = f.variants.map((x, i) => (x.name.trim() ? x : { ...x, name: optionLetter(i) }));
+      const n = variants.length;
+      const next: FormVariant = copyFrom
+        ? {
+            ...copyFrom,
+            key: key(),
+            id: variantId(),
+            name: `${optionLetter(n)}${copyFrom.name.includes("·") ? ` · ${copyFrom.name.split(/\s*·\s*/).slice(1).join(" · ")}` : ""}`,
+            items: copyFrom.items.map((it) => ({ ...it, key: key() })),
+          }
+        : {
+            key: key(),
+            id: variantId(),
+            name: optionLetter(n),
+            summary: "",
+            items: [blankItem()],
+            payment_plan: "auto",
+            payment_terms: autoPaymentTerms(0),
+          };
+      return { ...f, variants: [...variants, next], active: n };
+    });
+  const move = (d: -1 | 1) =>
+    setForm((f) => {
+      const j = active + d;
+      if (j < 0 || j >= f.variants.length) return f;
+      const variants = [...f.variants];
+      [variants[active], variants[j]] = [variants[j], variants[active]];
+      return { ...f, variants, active: j };
+    });
+  const remove = () => {
+    if (!window.confirm(`${v.name || optionLetter(active)}을(를) 지울까요? 이 안의 품목도 함께 지워져요.`)) return;
+    setForm((f) => {
+      const variants = f.variants.filter((_, i) => i !== active);
+      return { ...f, variants, active: Math.max(0, Math.min(active, variants.length - 1)) };
+    });
+  };
+  const patch = (p: Partial<FormVariant>) =>
+    setForm((f) => ({ ...f, variants: f.variants.map((x, i) => (i === active ? { ...x, ...p } : x)) }));
+
+  if (!multi) {
+    return (
+      <section className="adm-card adm-doc-options-cta">
+        <div className="adm-card-head">
+          <h2>안별 견적</h2>
+          <span className="adm-muted">A안·B안처럼 여러 안을 나란히 비교하게 할 수 있어요</span>
+        </div>
+        <div className="adm-pair">
+          <button type="button" className="adm-btn adm-btn-sm" onClick={() => add(v)}>
+            <Copy size={14} aria-hidden="true" /> 이 안 복사해서 B안 만들기
+          </button>
+          <button type="button" className="adm-btn adm-btn-sm" onClick={() => add(null)}>
+            <Plus size={14} aria-hidden="true" /> 빈 안 추가
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="adm-card adm-doc-variants" aria-label="안별 견적">
+      <div className="adm-card-head">
+        <h2>안별 견적 ({form.variants.length}개 안)</h2>
+        <span className="adm-muted">고객이 한 안을 골라 승인해요. 안마다 결제 조건이 따로 계산돼요.</span>
+      </div>
+      <div className="adm-doc-option-tabs" role="tablist" aria-label="안 선택">
+        {form.variants.map((x, i) => (
+          <button
+            key={x.key}
+            type="button"
+            role="tab"
+            aria-selected={i === active}
+            className={`adm-doc-option-tab${i === active ? " is-active" : ""}`}
+            onClick={() => setForm((f) => ({ ...f, active: i }))}
+          >
+            <strong>{x.name.trim() || optionLetter(i)}</strong>
+            <span>{formatWon(totals[i] ?? 0)}</span>
+          </button>
+        ))}
+        {form.variants.length < MAX_OPTIONS && (
+          <button type="button" className="adm-doc-option-tab is-add" onClick={() => add(null)}>
+            <Plus size={14} aria-hidden="true" /> 안 추가
+          </button>
+        )}
+      </div>
+      <div className="adm-form-grid">
+        <label>
+          안 이름
+          <input
+            className="adm-input"
+            value={v.name}
+            maxLength={60}
+            placeholder={`${optionLetter(active)} · 기본`}
+            onChange={(e) => patch({ name: e.target.value })}
+          />
+        </label>
+        <label>
+          한 줄 요약
+          <input
+            className="adm-input"
+            value={v.summary}
+            maxLength={300}
+            placeholder="예: 핵심 기능만 빠르게 오픈"
+            onChange={(e) => patch({ summary: e.target.value })}
+          />
+        </label>
+      </div>
+      <div className="adm-pair adm-doc-option-tools">
+        <button type="button" className="adm-btn adm-btn-sm" onClick={() => move(-1)} disabled={active === 0} aria-label="앞으로">
+          <ArrowLeft size={14} aria-hidden="true" /> 앞으로
+        </button>
+        <button
+          type="button"
+          className="adm-btn adm-btn-sm"
+          onClick={() => move(1)}
+          disabled={active === form.variants.length - 1}
+          aria-label="뒤로"
+        >
+          뒤로 <ArrowRight size={14} aria-hidden="true" />
+        </button>
+        <button type="button" className="adm-btn adm-btn-sm" onClick={() => add(v)} disabled={form.variants.length >= MAX_OPTIONS}>
+          <Copy size={14} aria-hidden="true" /> 이 안 복사
+        </button>
+        <button type="button" className="adm-btn adm-btn-sm" onClick={remove}>
+          <Trash2 size={14} aria-hidden="true" /> 이 안 삭제
+        </button>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 별첨 (annexes): presets, reorder, delete, same editor as the body
+// ---------------------------------------------------------------------------
+
+function AnnexesCard({
+  form,
+  setForm,
+  all,
+  doc,
+}: {
+  form: Form;
+  setForm: React.Dispatch<React.SetStateAction<Form>>;
+  all: DocumentRow[];
+  doc: DocumentRow | null;
+}) {
+  const quotes = all.filter((d) => d.kind === "quote" && d.status !== "void");
+  const patch = (i: number, p: Partial<FormAnnex>) =>
+    setForm((f) => ({ ...f, annexes: f.annexes.map((a, j) => (j === i ? { ...a, ...p } : a)) }));
+  const move = (i: number, d: -1 | 1) =>
+    setForm((f) => {
+      const j = i + d;
+      if (j < 0 || j >= f.annexes.length) return f;
+      const annexes = [...f.annexes];
+      [annexes[i], annexes[j]] = [annexes[j], annexes[i]];
+      return { ...f, annexes };
+    });
+  const remove = (i: number) => {
+    const a = form.annexes[i];
+    if ((a.body.trim() || a.kind === "quote") && !window.confirm(`${annexHeading(i, a.title)}을(를) 지울까요?`)) return;
+    setForm((f) => ({ ...f, annexes: f.annexes.filter((_, j) => j !== i) }));
+  };
+  const add = (preset: AnnexPreset) =>
+    setForm((f) => {
+      if (f.annexes.length >= ANNEX_MAX) return f;
+      const linked = f.quote_id ? all.find((d) => d.id === f.quote_id) : null;
+      const annex: FormAnnex =
+        preset === "quote"
+          ? {
+              key: key(),
+              id: newAnnexId(),
+              title: "견적서",
+              kind: "quote",
+              body: "",
+              quote_id: linked?.id ?? null,
+              option_id: f.quote_option?.id ?? (linked ? approvedOption(linked)?.id ?? null : null),
+            }
+          : preset === "scope"
+            ? { key: key(), id: newAnnexId(), title: "과업 범위서", kind: "text", body: SCOPE_TEMPLATE, quote_id: null, option_id: null }
+            : { key: key(), id: newAnnexId(), title: "", kind: "text", body: "", quote_id: null, option_id: null };
+      return { ...f, annexes: [...f.annexes, annex] };
+    });
+
+  const mentioned = annexMentions(form.body);
+  const missing = mentioned.filter((n) => n > form.annexes.length);
+
+  return (
+    <section className="adm-card adm-doc-annexes" aria-label="별첨">
+      <div className="adm-card-head">
+        <h2>별첨 ({form.annexes.length})</h2>
+        <span className="adm-muted">별첨마다 새 페이지에서 &ldquo;별첨 n. 제목&rdquo;으로 시작해요</span>
+      </div>
+      {missing.length > 0 && (
+        <p className="adm-alert" role="status">
+          본문에 별첨 {missing.join(", ")}이(가) 적혀 있는데 별첨은 {form.annexes.length}개예요. 순서를 바꿨다면 본문 번호도 확인해 주세요.
+        </p>
+      )}
+      {form.annexes.length === 0 && !doc?.items.length && (
+        <p className="adm-muted">아직 별첨이 없어요. 아래에서 추가해 주세요.</p>
+      )}
+      {form.annexes.length === 0 && Boolean(doc?.items.length) && (
+        <p className="adm-muted">별첨이 없으면 예전처럼 &ldquo;별첨. 견적 내역&rdquo;(품목 표) 한 장이 붙어요.</p>
+      )}
+      <ol className="adm-doc-annex-list">
+        {form.annexes.map((a, i) => {
+          const source = a.kind === "quote" && a.quote_id ? all.find((d) => d.id === a.quote_id) : null;
+          const sourceOptions = source ? optionsOf(source) : [];
+          return (
+            <li key={a.key} className="adm-doc-annex" data-annex-index={i}>
+              <div className="adm-doc-annex-head">
+                <span className="adm-doc-annex-n">별첨 {i + 1}.</span>
+                <input
+                  className="adm-input"
+                  value={a.title}
+                  maxLength={80}
+                  placeholder="제목 (예: 과업 범위서)"
+                  aria-label={`별첨 ${i + 1} 제목`}
+                  onChange={(e) => patch(i, { title: e.target.value })}
+                />
+                <span className="adm-doc-item-tools">
+                  <button type="button" className="adm-icon-btn" aria-label={`별첨 ${i + 1} 위로`} onClick={() => move(i, -1)} disabled={i === 0}>
+                    <ArrowUp size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="adm-icon-btn"
+                    aria-label={`별첨 ${i + 1} 아래로`}
+                    onClick={() => move(i, 1)}
+                    disabled={i === form.annexes.length - 1}
+                  >
+                    <ArrowDown size={14} aria-hidden="true" />
+                  </button>
+                  <button type="button" className="adm-icon-btn" aria-label={`별첨 ${i + 1} 삭제`} onClick={() => remove(i)}>
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </span>
+              </div>
+              {a.kind === "quote" ? (
+                <div className="adm-form-grid">
+                  <label>
+                    첨부할 견적
+                    <select
+                      className="adm-input"
+                      value={a.quote_id ?? ""}
+                      onChange={(e) => {
+                        const q = all.find((d) => d.id === e.target.value) ?? null;
+                        patch(i, { quote_id: q?.id ?? null, option_id: q ? approvedOption(q)?.id ?? null : null });
+                      }}
+                    >
+                      <option value="">이 계약서의 견적 내역</option>
+                      {quotes.map((q) => (
+                        <option key={q.id} value={q.id}>
+                          {documentNumber(q.number, q.version)} · {q.recipient_company || q.recipient_name || "고객"} · {q.title || "건명 없음"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {sourceOptions.length > 0 && (
+                    <label>
+                      안
+                      <select
+                        className="adm-input"
+                        value={a.option_id ?? sourceOptions[0].id}
+                        onChange={(e) => patch(i, { option_id: e.target.value })}
+                      >
+                        {sourceOptions.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name} · {formatWon(o.total)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <p className="adm-footnote adm-span-2">
+                    견적의 품목·합계가 그대로 표로 들어가요. 발송하는 순간의 내용으로 고정돼요.
+                  </p>
+                </div>
+              ) : (
+                <RichEditor
+                  value={a.body}
+                  onChange={(body) => patch(i, { body })}
+                  label={`별첨 ${i + 1} 내용`}
+                  minHeight={180}
+                  testId={`annex-body-${i}`}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <div className="adm-pair">
+        {(Object.keys(ANNEX_PRESET_LABELS) as AnnexPreset[]).map((p) => (
+          <button
+            key={p}
+            type="button"
+            className="adm-btn adm-btn-sm"
+            disabled={form.annexes.length >= ANNEX_MAX}
+            onClick={() => add(p)}
+          >
+            <Plus size={14} aria-hidden="true" /> {ANNEX_PRESET_LABELS[p]}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -1086,6 +1695,30 @@ function DocumentInfo({
         <section className="adm-card">
           <h2 className="adm-card-title">고객에게 보낼 링크</h2>
           <SharePanel doc={doc} url={url} />
+        </section>
+      )}
+      {doc.selected_option && (
+        <section className="adm-card adm-doc-approved" aria-label="승인안">
+          <h2 className="adm-card-title">
+            승인안: <strong data-testid="approved-option">{doc.selected_option.name}</strong>
+          </h2>
+          <p>
+            합계 {formatWon(doc.selected_option.total)} (공급가 {formatWon(doc.selected_option.subtotal)} + 부가세{" "}
+            {formatWon(doc.selected_option.vat)}). &lsquo;계약서 만들기&rsquo;는 이 안으로 만들어요.
+          </p>
+        </section>
+      )}
+      {isMultiOption(doc) && !doc.selected_option && (
+        <section className="adm-card">
+          <h2 className="adm-card-title">안별 견적</h2>
+          <ul className="adm-doc-audit">
+            {optionsOf(doc).map((o) => (
+              <li key={o.id}>
+                <strong>{o.name}</strong> {formatWon(o.total)}
+                <span className="adm-muted">{o.payment_terms}</span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       <section className="adm-card">

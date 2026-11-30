@@ -448,7 +448,7 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - probe.mjs <url> motion|reduce <prefix> (10개 연출 순회), desk.mjs(1440 휠·클릭·mousedown), sign.mjs(서명 이벤트 타임라인), replay.mjs(재방문 봉투·reduce 영상 탭), rec.mjs(터치 점 표시 녹화 → ffmpeg mp4). 결과·진단: discord-codex-bridge data/outputs/1526768620972019765/2026-11-13T07-18-57-411Z/diagnosis.md.
 - 확인 못 함: 실제 삼성 설정·진동·소리 체감, 삼성 인터넷·카카오 인앱·iOS 의 pan-down/길게 누르기 차이, 실제 서버 성공 후 봉투.
 
-# 견적서·계약서(documents): 0005 마이그레이션, /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 서버 PDF(@sparticuz/chromium), 픽스처 e2e
+# 견적서·계약서(documents): 0005/0006 마이그레이션, /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 계약서 에디터(Tiptap↔light markdown), 별첨, 복사 작성, 안별 견적(A안/B안 quote_options), 서버 PDF(@sparticuz/chromium), 픽스처 e2e
 
 ## 구조와 WHY (2026-11-30, 오너: "견적서·계약서 작성, QR 열람, 서명, 프린트")
 - 테이블: documents / document_signatures(감사 기록, admin 은 select·insert 만) / document_events(열람·서명·PDF 기록 = 레이트 리밋 기준) / document_settings(1행: 공급자 정보·도장 경로·기본 선금%/하자보수/법원) / document_counters. 기존 테이블은 안 건드림 → activity_log.entity 에 'document' 를 추가하지 않고 document_events 로 따로 기록.
@@ -470,10 +470,40 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 ## 결제 조건 규칙 (2026-11-30, 오너: "500만원 미만은 선금 100%. 70대30, 50대50 조율 가능")
 - 기준 = 공급가(VAT 별도) subtotal. < 5,000,000 → "계약 시 개발비 전액(100%) 선금 지급", 이상 → 50/50. 견적 편집기 select [자동/100/70·30/50·50/직접 입력], 텍스트 직접 고치면 '직접 입력'.
 - 선택은 견적서 options.payment_plan + options.deposit_percent 로 저장(saveDraft 가 서버에서도 auto 를 재적용). options 가 없는 옛 견적은 문구로 추정(planOf): 빈 값·자동 문구·**옛 기본 문구 "계약 시 선금 N%, 검수 완료 후 잔금 M% (세금계산서 발행)"는 '자동'으로 간주** → 그 견적을 열어 저장하면 금액 기준 문구로 바뀐다(Q-2026-0001 이 해당될 수 있음).
-- 계약서 만들기: deposit = 견적 options.deposit_percent → 문구 파싱 → 금액 규칙 순. settings.deposit_percent(기본 50) 는 견적 없이 만드는 계약서용으로만 남음 → DB 기본값 50 은 규칙의 "이상 50/50"과 같아서 0006 마이그레이션 안 만듦.
+- 계약서 만들기: deposit = 견적 options.deposit_percent → 문구 파싱 → 금액 규칙 순. settings.deposit_percent(기본 50) 는 견적 없이 만드는 계약서용으로만 남음 → DB 기본값 50 은 규칙의 "이상 50/50"과 같아서 기본값 변경 마이그레이션은 안 만듦(0006 은 안별·별첨용).
 - template.ts: 100% 면 제4조에 잔금 문장 없이 "전액(100%)…선금으로 계약 체결일로부터 7일 이내", 제10조 해지 정산도 "이미 지급된 대금을 정산"으로 바뀜. 0% 는 기존 검수 후 일시불.
 
+## 계약서 에디터 = Tiptap, 저장은 light markdown 그대로 (2026-11-30, 오너: "계약서는 글 쓸 때 에디터가 있으면 좋겠다")
+- **저장 형식은 HTML 이 아니라 기존 light markdown** (문법 정의 = lib/documents/rich.ts). 이유: 인쇄 렌더러(components/documents/body.tsx, React 텍스트 = escape)가 유일한 진실, 기존 본문·템플릿이 그대로 렌더, body_format 플래그·HTML sanitizer 불필요. 버린 대안: sanitized HTML + body_format(렌더러 2개, 허용목록 유지 부담).
+- 문법: `## 조항 제목`, 한 줄 = 한 문단, `1. `(번호가 안 이어지면 새 목록), `- `, `| a | b |` + `| --- |`(첫 줄 머리글), `---pagebreak---`, `**굵게**`, 백슬래시 이스케이프(\ * | . ) # - ·). 표 셀·목록 항목은 문단 1개(Tiptap 스키마도 content:'paragraph') → 에디터 ↔ markdown 무손실. 테스트 C:\Temp\pluck-docs2\rich-test.mts (`node_modules/.bin/jiti` 로 실행; node --experimental-strip-types 는 확장자 없는 import 때문에 안 됨).
+- 서버 sanitize = saveDraft 의 normalizeRich(parse→serialize): 허용 노드 외에는 안 남음. 에디터 스키마도 허용목록(StarterKit italic/strike/code/link/hardBreak 등 끔) → 붙여넣기도 걸러짐.
+- 함정: Tiptap useEditorState 는 첫 트랜잭션 전 null → 툴바가 빈 줄(isActive 직접 호출로 폴백). 페이지 나눔 삽입 직후 NodeSelection 이라 타이핑하면 나눔이 지워짐 → 삽입 후 다음 문단으로 커서 이동. 빈 목록 항목 "- " 는 직렬화 때 버림(다시 읽으면 문단 "-"). 툴바 활성 버튼은 흰 글자(정상).
+
+## 별첨 annexes (2026-11-30, 오너: "별첨 추가처럼 페이지 추가")
+- documents.annexes jsonb 배열(계약서만) {id,title,kind:'text'|'quote',body,quote}. 인쇄 시 별첨마다 break-before:page + "별첨 n. 제목"(n = 배열 순서, 저장 안 함). 본문 참조는 텍스트("별첨 1에 따른다"); 본문에 별첨 개수보다 큰 번호가 있으면 편집기가 경고(annexMentions).
+- '견적서 첨부'(kind quote): 브라우저는 출처(quote_id, option_id)만 보내고 **서버가 매 저장마다 스냅샷 재생성 + 발송 update 에서 마지막 갱신 → 이후 트리거로 동결**. quote_id null = 그 계약서 자신의 품목. 출처 견적이 지워지면 마지막 스냅샷 유지.
+- **annexes 가 비면 예전처럼 "별첨. 견적 내역"(items 표) 한 장** → 0006 이전 계약서 출력 불변. 계약서 만들기는 이제 별첨 1 = 견적서 를 기본으로 넣음.
+- 이미지 별첨은 안 만듦(비공개 Storage, PNG/JPG 2MB 는 다음 과제).
+
+## 복사 작성 duplicateDocument
+- 같은 kind 새 draft: 고객·받는 곳·품목/안·결제 조건·본문·별첨(새 id) 복사, 번호 새로(트리거), issue_date 오늘, 견적 유효기간 재계산. 서명·토큰·발송/열람/서명 필드·스냅샷·해시·selected_option 은 복사 안 함. 목록 행 "복사" + 문서 화면 "복사해서 새로 작성" → 바로 그 편집기로 이동.
+
+## 안별 견적 quote_options / selected_option (2026-11-30, 오너: "견적서는 안별로 달라서")
+- **기존 `options` 컬럼은 결제 플랜용이라 이름 충돌 → 안 목록은 quote_options.** 2개 이상일 때만 "안별"; null/1개 = 레거시 컬럼(items/subtotal/vat/total/payment_terms)이 유일한 안 → 화면·PDF 가 0006 이전과 동일(A안 라벨 없음). 백필 = 아무것도 안 바꿈(기존 행 quote_options NULL).
+- 안별 저장 시 레거시 컬럼 = 첫 안 미러. 목록 합계(listTotalLabel) = 승인안 합계, 미승인 "385만~572만", 정렬은 승인안/최소값.
+- 500만원 결제 규칙은 **안마다 그 안의 공급가로** (priceOption, 서버 재계산).
+- 승인: 안 2개 이상이면 서명 액션에 optionId 필수 → selected_option{id,name,subtotal,vat,total} 을 sign update 에 같이 저장. expectedHash 는 선택 전 내용으로 비교, content_hash·서명 행 해시·snapshot 은 **선택 포함**으로 계산.
+- 0006 트리거: annexes·quote_options = 내용 컬럼(발송 후 동결). selected_option 은 "sent/viewed → signed 로 바뀌는 그 update 에서 1회"만, 이후 동결.
+- 해시 호환: canonicalContent 는 annexes(비어 있지 않을 때)·quote_options(2개+)·selected_option(있을 때)만 추가 → 0006 이전 문서 해시 불변.
+- 계약서 만들기: 승인안 사용, 미승인이면 관리자가 안을 고름(adm-doc-pick). 선금 = 그 안 deposit_percent → 문구 → 그 안 공급가 규칙. contract.options.quote_option = {id,name}. Discord: 승인 시 "선택안", 열람 시 안별 합계.
+
+## 0006 프로덕션 적용 (2026-11-30)
+- Oinzi 프로필 PLUCK 로 SQL Editor 에서 실행(생성기 C:\Temp\pluck-docs2\oinzi\make.py → node D:\auto-browser\native\agent.mjs <script>). Q-2026-0001 md5(to_jsonb - 새 컬럼) 적용 전후 동일(468993f2…), annexes [] / quote_options·selected_option NULL, 제약 3개·가드 함수 갱신 확인.
+- SQL Editor 자동화 함정: Run 버튼 = `button[data-testid=sql-run-button]`. task.js 로 넘기는 템플릿 리터럴 안 정규식의 `\s`·`\b` 는 백슬래시가 먹혀 실패 → 셀렉터·startsWith 사용. `drop trigger` 가 있으면 "Run query" 확인 다이얼로그. 결과 패널 innerText 는 넓은 표의 오른쪽 열이 잘림 → 확인 쿼리는 열을 적게.
+- 로컬: PG17 클러스터 C:\Temp\pluck-docs\pg 를 포트 55432 로 띄워 stub+0001~0006(0006 두 번) + 트리거 테스트 C:\Temp\pluck-docs2\t6.sql·t6b.sql.
+
 ## PDF·인쇄 (함정 많음)
+- 0006: 별첨 `.doc-annex-page`·`.doc-page-break` 는 break-before:page(화면에선 점선 + "페이지 나눔"), 본문 표 `.doc-rtable` 은 break-inside:avoid. 페이지 나눔은 DocumentBody 를 여러 .doc-body 로 쪼개 그 사이 블록 div 에 건다(grid 안 강제 나눔에 기대지 않음).
 - 서버 PDF = 같은 /d/[token] 페이지를 headless Chromium 이 인쇄. Vercel: @sparticuz/chromium + puppeteer-core(serverExternalPackages, outputFileTracingIncludes 로 bin/*.br 포함, maxDuration 60). 로컬: CHROME_PATH → %LOCALAPPDATA%/ms-playwright/chromium-*/chrome-win64. 브라우저(쿠키 없음)가 draft 도 열 수 있게 ?render=<2분 HMAC 티켓>(DOCUMENT_RENDER_SECRET, 없으면 service key 파생). 티켓 렌더는 열람 집계 안 함.
 - 머리글/쪽번호는 CSS @page 마진 박스(Chrome 131+): 공통 폰트는 document.css, content 는 paper.tsx 가 문서번호로 인라인 <style>. Ctrl+P 와 서버 PDF 를 픽셀 비교하면 차이 0 (2026-11-30). 사파리는 n / N 이 안 나올 수 있음.
 - 폰트: 문서 전용 "Paperlogy Doc" = 공식 TTF v1.001 전체(한글 11,172자) 를 woff2 로, 한자는 -hanja 파일로 분리(unicode-range). 재생성 scripts/subset-doc-font.py <TTF 폴더>(원본 C:\Temp\lp-hero\font\src\z). LP 용 core/ext 서브셋과 섞지 말 것.
@@ -482,7 +512,8 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - Turbopack: pdf.ts/repo.ts 의 동적 fs/path 호출에 /*turbopackIgnore: true*/ 가 없으면 "whole project traced" 경고 + 함수 번들 비대.
 
 ## 확인 도구 (레포 밖 C:\Temp\pluck-docs)
+- 0006 e2e = C:\Temp\pluck-docs2\e2e6.mjs (57개 검사, 픽스처 파일 삭제 후 시작): 단일 견적 → 계약서(툴바로 제목·굵게·목록·표·페이지 나눔) + 별첨 프리셋/순서/삭제 → 발송·게이트·서명·PDF → 서명된 계약서 복사 → 2안 견적·모바일 B안 승인 → 승인안 계약서 → 미승인 복사본에서 안 고르기 → 0006 이전 모양 행 주입. PDF 확인 render.py(PyMuPDF 콘택트 시트 + 페이지별 첫 줄). 모바일 dialog 제출 버튼은 tap() 이 안 먹어 click().
 - `CRM_FIXTURE=1 next dev -p 3100` 이면 문서 저장소가 OS temp 의 pluck-documents-fixture.json(서명 이미지 포함)로 바뀌어 DB 없이 전체 흐름이 돈다. e2e.mjs = 설정 도장 그리기 → 14품목 견적 → 발송 → 계약서 만들기(옵션 반영 확인) → 발송 → 모바일 390 터치(CDP touch) 승인 → 데스크톱 마우스 서명 → 서버 PDF + emulateMedia print PDF. PDF 는 PyMuPDF(pymupdf)로 PNG 렌더해 눈으로 확인(pdftoppm 없음).
 - 로컬 PG17(C:\Program Files\PostgreSQL\17) 에 stub(auth.jwt, storage, extensions.pgcrypto) 깔고 0001~0005 를 두 번 돌려 idempotent·트리거·RLS 를 검사했다(C:\Temp\pluck-docs\stub.sql, t.sql).
-- e2e-gate.mjs(같은 폴더) = 결제 조건 자동/선택 → 발송 다이얼로그 비밀번호·복사 → 100% 계약서 조항 → 게이트 HTML 누출 검사 → 오답·레이트 리밋 → 쿠키 속성·새로고침 → /pdf 쿠키/위조/티켓. Next 16 은 레포당 dev 서버 1개만 허용(두 번째는 'Another next dev server is already running' 으로 종료). 클립보드는 Windows 에서 
+- e2e-gate.mjs(같은 폴더) = 결제 조건 자동/선택 → 발송 다이얼로그 비밀번호·복사 → 100% 계약서 조항 → 게이트 HTML 누출 검사 → 오답·레이트 리밋 → 쿠키 속성·새로고침 → /pdf 쿠키/위조/티켓. Next 16 은 레포당 dev 서버 1개만 허용(두 번째는 'Another next dev server is already running' 으로 종료). 클립보드는 Windows 에서 
  으로 읽힘, context.cookies(url) 은 path 가 맞는 URL 을 줘야 path 스코프 쿠키가 보임.

@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { serviceRoleKey } from "@/lib/supabase/env";
 import type {
+  DocumentItem,
   DocumentProvider,
   DocumentRow,
   DocumentSettingsRow,
@@ -11,14 +12,30 @@ import type {
 import { SITE_URL } from "@/lib/site";
 import type { PaperSignature } from "@/components/documents/paper";
 import { DEFAULT_PROVIDER, documentNumber, formatWon, kindLabels, statusLabel } from "./format";
+import { effectiveTotals, isMultiOption, listTotalLabel, optionsOf } from "./options";
 import type { DocRepo } from "./repo";
 
 // ---------------------------------------------------------------------------
 // Content hash (frozen at signing)
 // ---------------------------------------------------------------------------
 
-/** Every field that is printed on the document, in a fixed shape. */
+const item = (i: DocumentItem) => ({
+  name: i.name,
+  description: i.description,
+  qty: Number(i.qty),
+  unit: i.unit,
+  unit_price: Number(i.unit_price),
+  amount: Number(i.amount),
+});
+
+/**
+ * Every field that is printed on the document, in a fixed shape.
+ * 0006 fields are only added when used (stable() drops undefined), so a document without
+ * annexes / options hashes exactly as it did before 0006.
+ */
 export function canonicalContent(doc: DocumentRow, provider: DocumentProvider) {
+  const annexes = Array.isArray(doc.annexes) && doc.annexes.length ? doc.annexes : null;
+  const options = isMultiOption(doc) ? optionsOf(doc) : null;
   return {
     kind: doc.kind,
     number: doc.number,
@@ -35,14 +52,7 @@ export function canonicalContent(doc: DocumentRow, provider: DocumentProvider) {
     valid_until: doc.valid_until,
     term_start: doc.term_start,
     term_end: doc.term_end,
-    items: doc.items.map((i) => ({
-      name: i.name,
-      description: i.description,
-      qty: Number(i.qty),
-      unit: i.unit,
-      unit_price: Number(i.unit_price),
-      amount: Number(i.amount),
-    })),
+    items: doc.items.map(item),
     subtotal: Number(doc.subtotal),
     vat: Number(doc.vat),
     total: Number(doc.total),
@@ -51,6 +61,44 @@ export function canonicalContent(doc: DocumentRow, provider: DocumentProvider) {
     payment_terms: doc.payment_terms,
     body: doc.body,
     options: doc.options,
+    annexes: annexes
+      ? annexes.map((a) => ({
+          id: a.id,
+          title: a.title,
+          kind: a.kind,
+          body: a.body,
+          quote: a.quote
+            ? {
+                ...a.quote,
+                items: a.quote.items.map(item),
+                subtotal: Number(a.quote.subtotal),
+                vat: Number(a.quote.vat),
+                total: Number(a.quote.total),
+              }
+            : null,
+        }))
+      : undefined,
+    quote_options: options
+      ? options.map((o) => ({
+          id: o.id,
+          name: o.name,
+          summary: o.summary,
+          items: o.items.map(item),
+          subtotal: Number(o.subtotal),
+          vat: Number(o.vat),
+          total: Number(o.total),
+          payment_terms: o.payment_terms,
+        }))
+      : undefined,
+    selected_option: doc.selected_option
+      ? {
+          id: doc.selected_option.id,
+          name: doc.selected_option.name,
+          subtotal: Number(doc.selected_option.subtotal),
+          vat: Number(doc.selected_option.vat),
+          total: Number(doc.selected_option.total),
+        }
+      : undefined,
     provider: {
       company_name: provider.company_name,
       representative: provider.representative,
@@ -299,7 +347,16 @@ export async function notifyDocument(doc: DocumentRow, event: "viewed" | "signed
             fields: [
               { name: "문서", value: documentNumber(doc.number, doc.version), inline: true },
               { name: "상태", value: statusLabel(doc.kind, event === "signed" ? "signed" : "viewed"), inline: true },
-              { name: "합계", value: formatWon(doc.total), inline: true },
+              {
+                name: "합계",
+                value: doc.selected_option ? formatWon(effectiveTotals(doc).total) : listTotalLabel(doc),
+                inline: true,
+              },
+              ...(doc.selected_option
+                ? [{ name: "선택안", value: `${doc.selected_option.name} 승인`.slice(0, 200), inline: false }]
+                : isMultiOption(doc)
+                  ? [{ name: "안", value: optionsOf(doc).map((o) => `${o.name} ${formatWon(o.total)}`).join("\n").slice(0, 900), inline: false }]
+                  : []),
               { name: "건명", value: (doc.title || "-").slice(0, 200), inline: false },
               ...(extra ? [{ name: "서명자", value: extra.slice(0, 200), inline: false }] : []),
             ],

@@ -1,0 +1,167 @@
+/* Contract / 별첨 WYSIWYG. Typography mirrors .doc-body in document.css (same font,
+ * sizes and spacing), so what the admin types looks like the printed page. */
+.rich-editor {
+  border: 1px solid var(--adm-line, #d9dcd6);
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.rich-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--adm-line, #d9dcd6);
+  background: #f7f8f5;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.rich-editor .rich-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: #2b302d;
+  cursor: pointer;
+}
+.rich-editor .rich-btn:hover:not(:disabled) {
+  background: #eceee9;
+}
+.rich-editor .rich-btn.is-active {
+  background: #1d211f;
+  color: #fff;
+}
+.rich-editor .rich-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.rich-sep {
+  width: 1px;
+  height: 18px;
+  background: #d9dcd6;
+  margin: 0 2px;
+}
+
+.rich-surface {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.rich-content {
+  min-height: var(--rich-min, 320px);
+  padding: 18px 22px 28px;
+  outline: none;
+  color: #1d211f;
+  font-family: "Paperlogy Doc", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.6;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.rich-content:focus-visible {
+  box-shadow: inset 0 0 0 2px #3558e8;
+}
+
+.rich-content > * + * {
+  margin-top: 1.2mm;
+}
+.rich-content h2 {
+  font-size: 10pt;
+  font-weight: 700;
+  margin: 4.2mm 0 0;
+}
+.rich-content h2:first-child {
+  margin-top: 0;
+}
+.rich-content p {
+  margin: 0;
+}
+.rich-content strong {
+  font-weight: 700;
+}
+.rich-content ol,
+.rich-content ul {
+  margin: 0;
+  padding-left: 5mm;
+}
+.rich-content ol {
+  list-style: decimal;
+}
+.rich-content ul {
+  list-style: "·  ";
+}
+.rich-content li + li {
+  margin-top: 0.8mm;
+}
+.rich-content li p {
+  margin: 0;
+}
+
+.rich-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1mm 0;
+  font-size: 8.8pt;
+  border-top: 1.5pt solid #1d211f;
+  table-layout: fixed;
+}
+.rich-content th,
+.rich-content td {
+  border-bottom: 1px solid #c9cec7;
+  padding: 1.6mm 2mm;
+  text-align: left;
+  vertical-align: top;
+  min-width: 2em;
+  position: relative;
+}
+.rich-content th {
+  background: #f1f2ee;
+  border-bottom-color: #1d211f;
+  font-weight: 600;
+}
+.rich-content .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(53, 88, 232, 0.12);
+  pointer-events: none;
+}
+
+.rich-page-break {
+  position: relative;
+  margin: 6mm 0;
+  border-top: 2px dashed #9aa19b;
+  height: 0;
+  cursor: default;
+}
+.rich-page-break span {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -50%);
+  background: #fff;
+  padding: 0 8px;
+  font-size: 11px;
+  color: #6c726d;
+  letter-spacing: 0.04em;
+}
+.rich-page-break.ProseMirror-selectednode {
+  border-top-color: #3558e8;
+}
+
+.rich-content p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: #9aa19b;
+  float: left;
+  height: 0;
+  pointer-events: none;
+}

@@ -1,80 +1,114 @@
 import { Fragment } from "react";
+import { parseRich, type Inline, type RichBlock } from "@/lib/documents/rich";
 
 /**
- * Contract clauses in a deliberately tiny markdown subset, rendered as React elements
- * (never HTML strings, so everything the admin or a client typed is escaped):
- *   "## 제1조 (목적)"  → clause heading (starts a clause block that never splits from its first line)
- *   "1. ..."          → numbered paragraph
- *   "- ..."           → bullet
- *   blank line        → paragraph break
+ * Contract clauses / 별첨 text (format: lib/documents/rich.ts), rendered as React elements,
+ * never HTML strings, so everything the admin or a client typed is escaped.
+ * This is the single renderer for the admin preview, the public page, Ctrl+P and the PDF.
+ *   heading      → starts a clause block whose heading never splits from its first block
+ *   ---pagebreak → ends the current flow; the next part starts on a new printed page
  */
-type Block =
-  | { type: "p"; text: string }
-  | { type: "ol"; items: { n: string; text: string }[] }
-  | { type: "ul"; items: string[] };
+type Clause = { heading: Inline | null; blocks: RichBlock[] };
 
-type Clause = { heading: string | null; blocks: Block[] };
-
-export function parseBody(body: string): Clause[] {
-  const clauses: Clause[] = [];
+function segments(body: string): Clause[][] {
+  const parts: Clause[][] = [[]];
   let current: Clause = { heading: null, blocks: [] };
-  const push = () => {
-    if (current.heading || current.blocks.length) clauses.push(current);
+  const flush = () => {
+    if (current.heading || current.blocks.length) parts[parts.length - 1].push(current);
+    current = { heading: null, blocks: [] };
   };
-  for (const raw of body.replace(/\r\n?/g, "\n").split("\n")) {
-    const line = raw.trim();
-    if (!line) continue;
-    const heading = line.match(/^#{1,3}\s+(.*)$/);
-    if (heading) {
-      push();
-      current = { heading: heading[1].trim(), blocks: [] };
-      continue;
-    }
-    const last = current.blocks[current.blocks.length - 1];
-    const ordered = line.match(/^(\d{1,2})[.)]\s+(.*)$/);
-    if (ordered) {
-      if (last?.type === "ol") last.items.push({ n: ordered[1], text: ordered[2] });
-      else current.blocks.push({ type: "ol", items: [{ n: ordered[1], text: ordered[2] }] });
-      continue;
-    }
-    const bullet = line.match(/^[-*·]\s+(.*)$/);
-    if (bullet) {
-      if (last?.type === "ul") last.items.push(bullet[1]);
-      else current.blocks.push({ type: "ul", items: [bullet[1]] });
-      continue;
-    }
-    current.blocks.push({ type: "p", text: line });
+  for (const block of parseRich(body)) {
+    if (block.type === "pagebreak") {
+      flush();
+      parts.push([]);
+    } else if (block.type === "heading") {
+      flush();
+      current = { heading: block.inline, blocks: [] };
+    } else current.blocks.push(block);
   }
-  push();
-  return clauses;
+  flush();
+  return parts;
 }
 
-function BlockView({ block }: { block: Block }) {
-  if (block.type === "p") return <p>{block.text}</p>;
-  if (block.type === "ul") {
-    return (
-      <ul>
-        {block.items.map((text, i) => (
-          <li key={i}>{text}</li>
-        ))}
-      </ul>
-    );
-  }
+/** Kept for callers that only need the clause list (first page flow). */
+export function parseBody(body: string) {
+  return segments(body).flat();
+}
+
+export function InlineText({ inline }: { inline: Inline }) {
   return (
-    <ol>
-      {block.items.map((item, i) => (
-        <li key={i}>
-          <span className="doc-ol-n">{item.n}.</span>
-          <span>{item.text}</span>
-        </li>
-      ))}
-    </ol>
+    <>
+      {inline.map((r, i) => (r.bold ? <strong key={i}>{r.text}</strong> : <Fragment key={i}>{r.text}</Fragment>))}
+    </>
   );
 }
 
-export function DocumentBody({ body }: { body: string }) {
-  const clauses = parseBody(body);
-  if (!clauses.length) return null;
+function BlockView({ block }: { block: RichBlock }) {
+  switch (block.type) {
+    case "p":
+      return (
+        <p>
+          <InlineText inline={block.inline} />
+        </p>
+      );
+    case "ul":
+      return (
+        <ul>
+          {block.items.map((item, i) => (
+            <li key={i}>
+              <InlineText inline={item} />
+            </li>
+          ))}
+        </ul>
+      );
+    case "ol":
+      return (
+        <ol>
+          {block.items.map((item, i) => (
+            <li key={i}>
+              <span className="doc-ol-n">{block.start + i}.</span>
+              <span>
+                <InlineText inline={item} />
+              </span>
+            </li>
+          ))}
+        </ol>
+      );
+    case "table": {
+      const [head, ...rest] = block.header ? block.rows : [null, ...block.rows];
+      return (
+        <table className="doc-rtable">
+          {head && (
+            <thead>
+              <tr>
+                {head.map((cell, i) => (
+                  <th key={i} scope="col">
+                    <InlineText inline={cell} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+          )}
+          <tbody>
+            {(rest as Inline[][]).map((row, r) => (
+              <tr key={r}>
+                {row.map((cell, i) => (
+                  <td key={i}>
+                    <InlineText inline={cell} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+function Flow({ clauses }: { clauses: Clause[] }) {
   return (
     <div className="doc-body">
       {clauses.map((clause, i) => {
@@ -83,17 +117,38 @@ export function DocumentBody({ body }: { body: string }) {
           <section className="doc-clause" key={i}>
             {/* Heading + first block stay on one page; the rest may flow. */}
             <div className="doc-clause-lead">
-              {clause.heading && <h3>{clause.heading}</h3>}
+              {clause.heading && (
+                <h3>
+                  <InlineText inline={clause.heading} />
+                </h3>
+              )}
               {first && <BlockView block={first} />}
             </div>
             {rest.map((block, j) => (
-              <Fragment key={j}>
-                <BlockView block={block} />
-              </Fragment>
+              <BlockView key={j} block={block} />
             ))}
           </section>
         );
       })}
     </div>
+  );
+}
+
+export function DocumentBody({ body }: { body: string }) {
+  const parts = segments(body);
+  if (!parts.some((p) => p.length) && parts.length === 1) return null;
+  return (
+    <>
+      {parts.map((clauses, i) => (
+        <Fragment key={i}>
+          {i > 0 && (
+            <div className="doc-page-break" role="separator" aria-label="페이지 나눔">
+              <span className="doc-screen-only">페이지 나눔</span>
+            </div>
+          )}
+          {clauses.length > 0 && <Flow clauses={clauses} />}
+        </Fragment>
+      ))}
+    </>
   );
 }

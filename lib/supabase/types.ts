@@ -1,6 +1,6 @@
 /**
  * Hand-written to match supabase/migrations/0001_crm.sql + 0003_leads.sql + 0004_lead_contacts.sql
- * + 0005_documents.sql.
+ * + 0005_documents.sql + 0006_document_options_annexes.sql.
  * Change both together (or regenerate with `supabase gen types typescript`).
  */
 
@@ -248,6 +248,60 @@ export type DocumentOptions = {
   payment_plan?: "auto" | "100" | "70" | "50" | "custom";
   warranty_months?: number;
   court?: string;
+  /** Contract made from a multi-option quote: which 안 it was built from. */
+  quote_option?: { id: string; name: string } | null;
+};
+
+// 0006_document_options_annexes.sql -------------------------------------------
+
+/** One 안 (A안, B안…) of a quote. Totals and terms are computed on the server. */
+export type QuoteOption = {
+  id: string;
+  /** "A안 · 기본" */
+  name: string;
+  summary: string;
+  items: DocumentItem[];
+  subtotal: number;
+  vat: number;
+  total: number;
+  payment_plan: "auto" | "100" | "70" | "50" | "custom";
+  deposit_percent?: number;
+  payment_terms: string;
+};
+
+/** The option the client approved (set once, while signing). */
+export type SelectedOption = {
+  id: string;
+  name: string;
+  subtotal: number;
+  vat: number;
+  total: number;
+};
+
+/** "견적서 첨부" annex content, refreshed on every draft save and frozen when sent. */
+export type AnnexQuote = {
+  /** Source quote; null = the contract's own 견적 내역 (items). */
+  quote_id: string | null;
+  number: string | null;
+  version: number;
+  title: string;
+  option_id: string | null;
+  option_name: string | null;
+  items: DocumentItem[];
+  subtotal: number;
+  vat: number;
+  total: number;
+  payment_terms: string;
+};
+
+export type DocumentAnnex = {
+  id: string;
+  /** Printed as "별첨 n. {title}". */
+  title: string;
+  kind: "text" | "quote";
+  /** Light markdown (same format as the contract body). For kind quote: optional note above the table. */
+  body: string;
+  quote?: AnnexQuote | null;
 };
 
 /** Provider (PLUCK) block as printed; frozen into documents.provider on send. */
@@ -292,6 +346,12 @@ export type DocumentRow = {
   payment_terms: string;
   body: string;
   options: DocumentOptions;
+  /** 0006: [] for none. Part of the content (frozen on send, hashed on sign). */
+  annexes: DocumentAnnex[];
+  /** 0006: null = single option (the legacy items/totals columns). 2+ = 안별 견적. */
+  quote_options: QuoteOption[] | null;
+  /** 0006: set once when a multi-option quote is approved. */
+  selected_option: SelectedOption | null;
   provider: DocumentProvider | null;
   public_token: string;
   view_count: number;
