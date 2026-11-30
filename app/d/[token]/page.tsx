@@ -23,13 +23,34 @@ import { optionsOf, withRo } from "@/lib/documents/options";
 import { OptionPickButton, PrintButton, SignFlow, SignTrigger } from "./sign-flow";
 import "./view.css";
 
-export const metadata: Metadata = {
-  title: "문서 확인",
-  robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
-  referrer: "no-referrer",
-};
-
 const TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
+
+/**
+ * Link previews (카카오톡·문자·SNS). Only the document KIND is revealed — never the title,
+ * client, number or amounts — because the preview is shown before the 열람 비밀번호 gate.
+ * Unknown tokens and drafts get the neutral "문서" card (no enumeration).
+ * Note: 카카오톡 caches previews per URL; a link already shared keeps its old card.
+ */
+export async function generateMetadata({ params }: Pick<Props, "params">): Promise<Metadata> {
+  const { token } = await params;
+  let kind: "quote" | "contract" | null = null;
+  if (TOKEN.test(token)) {
+    const doc = await publicRepo()?.byToken(token).catch(() => null);
+    if (doc && doc.status !== "draft") kind = doc.kind;
+  }
+  const label = kind === "quote" ? "견적서" : kind === "contract" ? "계약서" : "문서";
+  const title = `${label} · 플럭(PLUCK)`;
+  const description = `플럭(PLUCK)에서 보낸 ${label}예요. 링크를 열고 열람 비밀번호(보낸 날짜 8자리)를 입력해 주세요.`;
+  const image = { url: `/og/${kind ?? "document"}.png`, width: 1200, height: 630, alt: `플럭(PLUCK) ${label}` };
+  return {
+    title: { absolute: title },
+    description,
+    robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
+    referrer: "no-referrer",
+    openGraph: { type: "website", siteName: "플럭(PLUCK)", locale: "ko_KR", title, description, images: [image] },
+    twitter: { card: "summary_large_image", title, description, images: [image.url] },
+  };
+}
 
 type Props = {
   params: Promise<{ token: string }>;
