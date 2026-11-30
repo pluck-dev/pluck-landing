@@ -434,7 +434,7 @@ function ContractTop({ doc, provider }: { doc: PaperDoc; provider: DocumentProvi
       ? `${longDate(doc.term_start)} ~ ${longDate(doc.term_end)}`
       : doc.term_start
         ? `${longDate(doc.term_start)}부터`
-        : "본문 제3조에 따름";
+        : "본문 계약 기간 조항에 따름";
   return (
     <>
       <p className="doc-contract-lead">
