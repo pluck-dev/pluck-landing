@@ -517,3 +517,8 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - 로컬 PG17(C:\Program Files\PostgreSQL\17) 에 stub(auth.jwt, storage, extensions.pgcrypto) 깔고 0001~0005 를 두 번 돌려 idempotent·트리거·RLS 를 검사했다(C:\Temp\pluck-docs\stub.sql, t.sql).
 - e2e-gate.mjs(같은 폴더) = 결제 조건 자동/선택 → 발송 다이얼로그 비밀번호·복사 → 100% 계약서 조항 → 게이트 HTML 누출 검사 → 오답·레이트 리밋 → 쿠키 속성·새로고침 → /pdf 쿠키/위조/티켓. Next 16 은 레포당 dev 서버 1개만 허용(두 번째는 'Another next dev server is already running' 으로 종료). 클립보드는 Windows 에서 
  으로 읽힘, context.cookies(url) 은 path 가 맞는 URL 을 줘야 path 스코프 쿠키가 보임.
+
+## 문서 링크 미리보기(카톡·SNS) — 2026-11-30
+- /d/[token] 의 generateMetadata 가 종류(견적서/계약서)만 드러내는 OG 카드를 준다(public/og/{quote,contract,document}.png, 1200x630). 제목·고객·번호·금액은 게이트 뒤라 미리보기에 절대 넣지 않는다. draft·없는 토큰은 중립 "문서" 카드.
+- 카카오톡은 URL별로 미리보기를 캐시 → 이미 공유한 링크는 예전 카드가 남는다(카카오 공유 디버거에서 초기화 가능).
+- 카드 이미지는 Paperlogy로 HTML 렌더 후 스크린샷(C:\Temp\og.cjs). 문구 바꾸면 다시 렌더.
