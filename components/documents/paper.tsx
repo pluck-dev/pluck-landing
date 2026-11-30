@@ -504,19 +504,23 @@ function ItemsTable({
         </thead>
         <tbody>
           {items.length ? (
-            items.map((item, i) => (
-              <tr key={i}>
-                <td className="t-c" data-label="번호">{i + 1}</td>
-                <td className="t-name" data-label="품목">
-                  <strong>{item.name}</strong>
-                  {item.description && <span className="doc-item-desc">{item.description}</span>}
-                </td>
-                <td className="t-r" data-label="수량">{formatNumber(item.qty)}</td>
-                <td className="t-c" data-label="단위">{item.unit}</td>
-                <td className="t-r" data-label="단가">{formatNumber(item.unit_price)}</td>
-                <td className="t-r t-amount" data-label="금액">{formatNumber(item.amount)}</td>
-              </tr>
-            ))
+            items.map((item, i) => {
+              // 단가 0원 줄 = 범위 항목(금액은 '일괄' 줄에 포함). 0을 늘어놓지 않고 "포함"으로 보여 준다.
+              const included = !Number(item.unit_price) && !Number(item.amount);
+              return (
+                <tr key={i}>
+                  <td className="t-c" data-label="번호">{i + 1}</td>
+                  <td className="t-name" data-label="품목">
+                    <strong>{item.name}</strong>
+                    {item.description && <span className="doc-item-desc">{item.description}</span>}
+                  </td>
+                  <td className="t-r" data-label="수량">{included ? "" : formatNumber(item.qty)}</td>
+                  <td className="t-c" data-label="단위">{included ? "" : item.unit}</td>
+                  <td className="t-r" data-label="단가">{included ? "" : formatNumber(item.unit_price)}</td>
+                  <td className="t-r t-amount" data-label="금액">{included ? "포함" : formatNumber(item.amount)}</td>
+                </tr>
+              );
+            })
           ) : (
             <tr>
               <td colSpan={6} className="t-c doc-muted">품목이 없습니다.</td>
