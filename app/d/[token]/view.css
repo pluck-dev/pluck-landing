@@ -1,0 +1,317 @@
+/* Public document page chrome (screen only; print hides everything but the paper). */
+.docv {
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Paperlogy Doc", var(--font-noto-kr), "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+
+.docv.is-render {
+  background: #fff;
+  min-height: 0;
+}
+
+.docv-bar {
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+.docv-bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: calc(210mm + 48px);
+  margin: 0 auto;
+  padding: 14px 24px;
+}
+
+.docv-brand {
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.02em;
+  color: #3558e8;
+}
+
+.docv-status {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--sage);
+}
+
+.docv-status.is-signed {
+  background: #e3f1e8;
+  color: #1f6b43;
+}
+
+.docv-status.is-void {
+  background: #f8e4e1;
+  color: #a5301f;
+}
+
+.docv-wrap {
+  max-width: calc(210mm + 48px);
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+  display: grid;
+  gap: 18px;
+}
+
+.docv-notice {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--sage);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.docv-notice a {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.docv-notice.is-void,
+.docv-notice.is-expired {
+  background: #f8e4e1;
+  color: #7d2418;
+}
+
+.docv-notice.is-signed {
+  background: #e3f1e8;
+  color: #1f5a3a;
+}
+
+.docv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.docv-btn {
+  min-height: 46px;
+  padding: 0 20px;
+  font-size: 15px;
+  font-family: inherit;
+  border: 0;
+  cursor: pointer;
+}
+
+.docv-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.docv-sheet {
+  overflow-x: auto;
+}
+
+.docv-end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  font-size: 15px;
+}
+
+.docv-foot {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.docv-empty {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 18vh 24px;
+  display: grid;
+  gap: 14px;
+  text-align: center;
+}
+
+.docv-empty h1 {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.docv-empty p {
+  color: var(--muted);
+}
+
+/* Sign dialog */
+.docv-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+}
+
+.docv-dialog::backdrop {
+  background: rgb(20 24 22 / 0.45);
+}
+
+.docv-sign,
+.docv-sign-done {
+  display: grid;
+  gap: 16px;
+  padding: 22px 22px 20px;
+}
+
+.docv-sign-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.docv-sign h2,
+.docv-sign-done h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.docv-close {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sage);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.docv-field {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.docv-field em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 4px;
+  font-size: 12px;
+}
+
+.docv-field input {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 400;
+  font-size: 16px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.docv-field input:focus {
+  outline: none;
+  border-color: #3558e8;
+}
+
+.docv-agree {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 15px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.docv-agree input {
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  accent-color: #3558e8;
+  flex: none;
+}
+
+.docv-error {
+  color: #a5301f;
+  font-size: 14px;
+}
+
+.docv-submit {
+  width: 100%;
+}
+
+.docv-fine {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.docv-sign-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .docv-bar-inner {
+    padding: 12px 16px;
+  }
+
+  .docv-wrap {
+    padding: 16px 0 48px;
+    gap: 14px;
+  }
+
+  .docv-notice {
+    margin: 0 16px;
+  }
+
+  .docv-actions {
+    padding: 0 16px;
+    justify-content: stretch;
+  }
+
+  .docv-actions > * {
+    flex: 1 1 auto;
+  }
+
+  .docv-end {
+    margin: 0 16px;
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .docv-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 100dvh;
+    height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+}
+
+@media print {
+  .docv,
+  .docv-wrap,
+  .docv-sheet {
+    display: block;
+    background: #fff;
+    padding: 0;
+    margin: 0;
+    max-width: none;
+    min-height: 0;
+    overflow: visible;
+  }
+}

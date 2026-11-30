@@ -1,0 +1,189 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { after, connection } from "next/server";
+import { DocumentPaper } from "@/components/documents/paper";
+import { isExpired, kindLabels, longDate, statusLabel } from "@/lib/documents/format";
+import { publicRepo } from "@/lib/documents/repo";
+import {
+  clientIp,
+  contentHash,
+  hashIp,
+  isRateLimited,
+  notifyDocument,
+  paperSignatures,
+  pngDataUrl,
+  providerOf,
+  publicUrl,
+  verifyRenderTicket,
+} from "@/lib/documents/service";
+import { PrintButton, SignFlow, SignTrigger } from "./sign-flow";
+import "./view.css";
+
+export const metadata: Metadata = {
+  title: "문서 확인",
+  robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
+  referrer: "no-referrer",
+};
+
+const TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
+
+type Props = {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+/**
+ * Public document page. No login: the 192-bit token in the URL is the only key.
+ * Drafts and unknown tokens get the same "not found" notice (no enumeration).
+ * ?render=<ticket> is the server PDF renderer (print view, no view counting).
+ */
+export default async function DocumentPage({ params, searchParams }: Props) {
+  await connection();
+  const { token } = await params;
+  const sp = await searchParams;
+  const ticket = typeof sp.render === "string" ? sp.render : null;
+
+  if (!TOKEN.test(token)) return <Notice title="문서를 찾을 수 없어요" body="주소가 정확한지 확인해 주세요." />;
+  const repo = publicRepo();
+  if (!repo) return <Notice title="지금은 문서를 열 수 없어요" body="잠시 후 다시 시도해 주세요." />;
+
+  const rendering = verifyRenderTicket(token, ticket);
+  const doc = await repo.byToken(token).catch(() => null);
+  if (!doc || (doc.status === "draft" && !rendering)) {
+    return <Notice title="문서를 찾을 수 없어요" body="주소가 정확한지, 또는 아직 발송 전인 문서인지 확인해 주세요." />;
+  }
+
+  const requestHeaders = await headers();
+  const ipHash = hashIp(clientIp(requestHeaders));
+  const userAgent = requestHeaders.get("user-agent")?.slice(0, 500) ?? null;
+
+  if (!rendering && (await isRateLimited(repo, ipHash, "view"))) {
+    return <Notice title="잠시 후 다시 열어 주세요" body="짧은 시간에 너무 많이 열렸어요." />;
+  }
+
+  const [settings, sigRows] = await Promise.all([repo.settings(), repo.signatures(doc.id)]);
+  const provider = providerOf(doc, settings);
+  const signatures = await paperSignatures(repo, sigRows);
+  const providerSeal =
+    doc.status === "draft" && settings.signature_path
+      ? pngDataUrl(await repo.getFile(settings.signature_path))
+      : null;
+  const url = publicUrl(doc.public_token);
+
+  const paper = (
+    <DocumentPaper
+      doc={doc}
+      provider={provider}
+      signatures={signatures}
+      providerSeal={providerSeal}
+      url={doc.status === "draft" ? null : url}
+    />
+  );
+
+  if (rendering) {
+    return <main className="docv is-render">{paper}</main>;
+  }
+
+  if (doc.status !== "void") {
+    after(async () => {
+      const now = new Date().toISOString();
+      const first = !doc.viewed_at;
+      await repo.update(doc.id, {
+        view_count: doc.view_count + 1,
+        last_viewed_at: now,
+        viewed_at: doc.viewed_at ?? now,
+        status: doc.status === "sent" ? "viewed" : doc.status,
+      }).catch((e) => console.error("[documents] view update failed", e));
+      await repo.addEvent({ document_id: doc.id, kind: "view", ip_hash: ipHash, user_agent: userAgent });
+      if (first) await notifyDocument(doc, "viewed");
+    });
+  }
+
+  const kind = kindLabels[doc.kind];
+  const expired = isExpired(doc.kind, doc.valid_until);
+  const signable = (doc.status === "sent" || doc.status === "viewed") && !expired;
+  const client = signatures.find((s) => s.role === "client");
+  const signLabel = doc.kind === "quote" ? "승인하기" : "서명하기";
+  let successor: string | null = null;
+  if (doc.status === "void" && doc.superseded_by) {
+    const next = await repo.get(doc.superseded_by).catch(() => null);
+    if (next && next.status !== "draft" && next.status !== "void") successor = publicUrl(next.public_token);
+  }
+
+  return (
+    <main className="docv">
+      <div className="docv-bar doc-screen-only">
+        <div className="docv-bar-inner">
+          <span className="docv-brand">PLUCK</span>
+          <span className={`docv-status is-${doc.status}`}>
+            {kind} · {statusLabel(doc.kind, doc.status)}
+          </span>
+        </div>
+      </div>
+
+      <div className="docv-wrap">
+        {doc.status === "void" ? (
+          <p className="docv-notice is-void doc-screen-only" role="status">
+            무효 처리된 {kind}예요. 이 문서로는 {doc.kind === "quote" ? "승인" : "서명"}할 수 없어요.
+            {successor && (
+              <>
+                {" "}
+                <a href={successor}>새 버전 열기</a>
+              </>
+            )}
+          </p>
+        ) : expired && doc.status !== "signed" ? (
+          <p className="docv-notice is-expired doc-screen-only" role="status">
+            유효기간({longDate(doc.valid_until)})이 지난 견적서예요. 승인하려면 새 견적서를 요청해 주세요.
+          </p>
+        ) : doc.status === "signed" && client ? (
+          <p className="docv-notice is-signed doc-screen-only" role="status">
+            {client.signer_name}님이 {doc.kind === "quote" ? "승인" : "서명"}을 마쳤어요. 서명된 PDF를 내려받아 보관해 주세요.
+          </p>
+        ) : null}
+
+        <div className="docv-actions doc-screen-only">
+          <a className="button button-ghost docv-btn" href={`/d/${doc.public_token}/pdf`} download>
+            PDF 다운로드
+          </a>
+          <PrintButton />
+          {signable && (
+            <SignFlow
+              token={doc.public_token}
+              expectedHash={contentHash(doc, provider)}
+              kind={doc.kind}
+              label={signLabel}
+              defaultName={doc.recipient_name}
+              defaultTitle={doc.recipient_company}
+            />
+          )}
+        </div>
+
+        <div className="docv-sheet">{paper}</div>
+
+        {signable && (
+          <div className="docv-end doc-screen-only">
+            <p>끝까지 읽으셨다면 {doc.kind === "quote" ? "승인" : "서명"}해 주세요.</p>
+            <SignTrigger label={signLabel} />
+          </div>
+        )}
+
+        <p className="docv-foot doc-screen-only">
+          문의 {provider.email} · {provider.phone}
+        </p>
+      </div>
+    </main>
+  );
+}
+
+function Notice({ title, body }: { title: string; body: string }) {
+  return (
+    <main className="docv">
+      <div className="docv-empty">
+        <span className="docv-brand">PLUCK</span>
+        <h1>{title}</h1>
+        <p>{body}</p>
+      </div>
+    </main>
+  );
+}

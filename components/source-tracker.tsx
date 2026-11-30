@@ -27,7 +27,8 @@ type Touch = {
  */
 export function SourceTracker() {
   useEffect(() => {
-    if (window.location.pathname.startsWith("/admin")) return;
+    const path = window.location.pathname;
+    if (path.startsWith("/admin") || path.startsWith("/d/")) return;
     const search = new URLSearchParams(window.location.search);
 
     const params: Record<string, string> = {};

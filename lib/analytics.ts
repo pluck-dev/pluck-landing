@@ -48,7 +48,8 @@ declare global {
 
 /** Trackers stay off on the internal CRM. */
 export function isTrackedPath(pathname: string) {
-  return !pathname.startsWith("/admin");
+  // /d/<token> = private quote/contract links: the token must never reach a third party.
+  return !pathname.startsWith("/admin") && !pathname.startsWith("/d/");
 }
 
 function safely(run: () => void) {

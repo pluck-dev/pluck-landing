@@ -1113,3 +1113,199 @@ a.adm-kpi:hover {
 .adm-lead-edit .adm-inline-form {
   align-items: flex-start;
 }
+
+/* ---------------------------------------------------------------------------
+   견적서·계약서 (/admin/documents)
+   --------------------------------------------------------------------------- */
+.adm-doc-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-bottom: 12px;
+}
+.adm-doc-st-draft {
+  background: var(--sage);
+}
+.adm-doc-st-sent {
+  background: #e3e9fd;
+  color: #2447cc;
+}
+.adm-doc-st-viewed {
+  background: #fdf0d7;
+  color: #8a5a00;
+}
+.adm-doc-st-signed {
+  background: #e3f1e8;
+  color: #1f6b43;
+}
+.adm-doc-st-void {
+  background: #f3e2df;
+  color: #8f2a1d;
+}
+.adm-doc-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 14px;
+}
+.adm-doc-links a {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.adm-doc-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.adm-doc-layout.is-view {
+  grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.2fr);
+}
+.adm-doc-preview {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100svh - 32px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--sage-2);
+}
+.adm-doc-preview .doc-paper {
+  zoom: 0.68;
+  border: 0;
+}
+.adm-doc-layout.is-view .adm-doc-preview .doc-paper {
+  zoom: 0.8;
+}
+.adm-doc-items {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.adm-doc-item {
+  display: grid;
+  grid-template-columns: 80px 64px minmax(110px, 1fr) minmax(110px, 1fr) auto;
+  grid-template-areas:
+    "name name name name tools"
+    "desc desc desc desc tools"
+    "qty unit price amount tools";
+  gap: 6px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.adm-doc-item-name {
+  grid-area: name;
+  font-weight: 600;
+}
+.adm-doc-item-desc {
+  grid-area: desc;
+  min-height: 38px;
+  resize: vertical;
+}
+.adm-doc-num {
+  grid-area: qty;
+  text-align: right;
+}
+.adm-doc-unit {
+  grid-area: unit;
+  text-align: center;
+}
+.adm-doc-price {
+  grid-area: price;
+  text-align: right;
+}
+.adm-doc-amount {
+  grid-area: amount;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.adm-doc-item-tools {
+  grid-area: tools;
+  display: grid;
+  align-content: start;
+}
+.adm-doc-totals {
+  display: grid;
+  gap: 4px;
+  width: min(340px, 100%);
+  margin: 14px 0 0 auto;
+}
+.adm-doc-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.adm-doc-totals dt {
+  color: var(--muted);
+}
+.adm-doc-totals dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.adm-doc-totals .is-total {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-weight: 700;
+}
+.adm-doc-totals small {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.adm-doc-options {
+  margin: 12px 0 4px;
+}
+.adm-doc-body {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.adm-doc-share {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.adm-doc-audit {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.adm-doc-audit li {
+  display: grid;
+  gap: 2px;
+}
+.adm-doc-audit code,
+.adm-footnote code {
+  font-size: 11.5px;
+}
+.adm-doc-seal {
+  display: grid;
+  place-items: center;
+  min-height: 110px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.adm-doc-seal img {
+  max-width: 220px;
+  max-height: 100px;
+  object-fit: contain;
+}
+@media (max-width: 1200px) {
+  .adm-doc-layout,
+  .adm-doc-layout.is-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-doc-preview {
+    position: static;
+    max-height: none;
+  }
+}

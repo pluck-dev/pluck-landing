@@ -447,3 +447,25 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - openMobile: Android UA·isMobile·hasTouch·DPR3·384x780, submit 은 init script 로 차단, 트래커 차단. 스크롤은 CDP Input.dispatchTouchEvent 드래그(swipe/swipeTo; fling 생김). **Input.synthesizeScrollGesture 는 headless 에서 스크롤 안 됨.** motion() = 스크린샷 2장 픽셀 차이로 '움직였나' 측정.
 - probe.mjs <url> motion|reduce <prefix> (10개 연출 순회), desk.mjs(1440 휠·클릭·mousedown), sign.mjs(서명 이벤트 타임라인), replay.mjs(재방문 봉투·reduce 영상 탭), rec.mjs(터치 점 표시 녹화 → ffmpeg mp4). 결과·진단: discord-codex-bridge data/outputs/1526768620972019765/2026-11-13T07-18-57-411Z/diagnosis.md.
 - 확인 못 함: 실제 삼성 설정·진동·소리 체감, 삼성 인터넷·카카오 인앱·iOS 의 pan-down/길게 누르기 차이, 실제 서버 성공 후 봉투.
+
+# 견적서·계약서(documents): 0005 마이그레이션, /d/[token] 공개 서명, 서버 PDF(@sparticuz/chromium), 픽스처 e2e
+
+## 구조와 WHY (2026-11-30, 오너: "견적서·계약서 작성, QR 열람, 서명, 프린트")
+- 테이블: documents / document_signatures(감사 기록, admin 은 select·insert 만) / document_events(열람·서명·PDF 기록 = 레이트 리밋 기준) / document_settings(1행: 공급자 정보·도장 경로·기본 선금%/하자보수/법원) / document_counters. 기존 테이블은 안 건드림 → activity_log.entity 에 'document' 를 추가하지 않고 document_events 로 따로 기록.
+- **DB 트리거가 규칙의 진짜 강제**: 번호 Q-/C-연도-0001(insert 시, 새 버전은 번호를 들고 와서 version+1), draft 아닐 때 내용 컬럼 변경 금지, signed→void 만 허용, signed_at/content_hash 고정, 서명된 문서 delete 금지. 수정 = '새 버전 만들기'(복사 draft + 옛 것 void + superseded_by).
+- 관리자 문서 기능만 **서버 액션**(_app/documents-actions.ts, getAdmin 재검사 + 세션 클라이언트 RLS) — 다른 CRM 처럼 브라우저 직접 쓰기가 아님. 이유: 합계·공급자 스냅샷·도장 복사·버전 체인을 서버에서 계산해야 하고, 같은 코드가 픽스처 저장소에도 돌게 하려고. 캐시는 useQuery(["documents"]), realtime 구독 없음.
+- 공개 /d/[token]: 토큰 192비트(DB default, base64url 32자). anon 정책 없음 → 서버가 토큰 검증 후 service role(lib/documents/repo.ts publicRepo). draft·없는 토큰은 같은 "찾을 수 없어요"(열거 방지). noindex 메타 + X-Robots-Tag + Referrer-Policy no-referrer(next.config headers), robots disallow /d/, **Analytics·SourceTracker 에서 /d/ 제외**(토큰이 Meta/GA 로 새지 않게).
+- 서명: expectedHash(페이지 렌더 때 계산한 sha256) 를 같이 보내 서버가 재계산 비교 → 내용이 바뀌었으면 거부. PNG 매직/IHDR/크기·300KB 검사, Storage document-files/signatures/<id>/client-*.png, 조건부 update(status in sent,viewed). 첫 열람·서명 시 Discord(DISCORD_WEBHOOK_URL, 문의와 같은 채널). 열람 기록은 after().
+- 공급자 도장은 설정에 1회 등록 → **발송 시 문서별로 복사**(provider-*.png) + provider 서명 행. 설정을 바꿔도 보낸 문서는 그대로(documents.provider 스냅샷).
+
+## PDF·인쇄 (함정 많음)
+- 서버 PDF = 같은 /d/[token] 페이지를 headless Chromium 이 인쇄. Vercel: @sparticuz/chromium + puppeteer-core(serverExternalPackages, outputFileTracingIncludes 로 bin/*.br 포함, maxDuration 60). 로컬: CHROME_PATH → %LOCALAPPDATA%/ms-playwright/chromium-*/chrome-win64. 브라우저(쿠키 없음)가 draft 도 열 수 있게 ?render=<2분 HMAC 티켓>(DOCUMENT_RENDER_SECRET, 없으면 service key 파생). 티켓 렌더는 열람 집계 안 함.
+- 머리글/쪽번호는 CSS @page 마진 박스(Chrome 131+): 공통 폰트는 document.css, content 는 paper.tsx 가 문서번호로 인라인 <style>. Ctrl+P 와 서버 PDF 를 픽셀 비교하면 차이 0 (2026-11-30). 사파리는 n / N 이 안 나올 수 있음.
+- 폰트: 문서 전용 "Paperlogy Doc" = 공식 TTF v1.001 전체(한글 11,172자) 를 woff2 로, 한자는 -hanja 파일로 분리(unicode-range). 재생성 scripts/subset-doc-font.py <TTF 폴더>(원본 C:\Temp\lp-hero\font\src\z). LP 용 core/ext 서브셋과 섞지 말 것.
+- **Tailwind preflight img{max-width:100%}** 가 absolute 도장 이미지를 (인) 글자 폭으로 줄였음 → .doc-seal-img/.doc-sig-seal max-width:none. `.doc-paper h1{margin:0}` 리셋이 .doc-title 여백을 이겨서 `.doc-paper .doc-title` 로 씀.
+- 합계표 고아 페이지 방지: .doc-items break-after:avoid + .doc-totals break-before:avoid (마지막 행을 끌고 감). 행·서명 칸·합계는 break-inside:avoid, thead 는 페이지마다 반복.
+- Turbopack: pdf.ts/repo.ts 의 동적 fs/path 호출에 /*turbopackIgnore: true*/ 가 없으면 "whole project traced" 경고 + 함수 번들 비대.
+
+## 확인 도구 (레포 밖 C:\Temp\pluck-docs)
+- `CRM_FIXTURE=1 next dev -p 3100` 이면 문서 저장소가 OS temp 의 pluck-documents-fixture.json(서명 이미지 포함)로 바뀌어 DB 없이 전체 흐름이 돈다. e2e.mjs = 설정 도장 그리기 → 14품목 견적 → 발송 → 계약서 만들기(옵션 반영 확인) → 발송 → 모바일 390 터치(CDP touch) 승인 → 데스크톱 마우스 서명 → 서버 PDF + emulateMedia print PDF. PDF 는 PyMuPDF(pymupdf)로 PNG 렌더해 눈으로 확인(pdftoppm 없음).
+- 로컬 PG17(C:\Program Files\PostgreSQL\17) 에 stub(auth.jwt, storage, extensions.pgcrypto) 깔고 0001~0005 를 두 번 돌려 idempotent·트리거·RLS 를 검사했다(C:\Temp\pluck-docs\stub.sql, t.sql).

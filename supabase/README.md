@@ -10,7 +10,12 @@ Project ref `gpxbvtiyxgfquaiowspz` (Seoul, ap-northeast-2) · URL `https://gpxbv
    `supabase_realtime` publication 에 추가한다. 빠지면 관리자 화면은 동작하지만 새 문의가 새로고침 전까지 안 보인다.
 4. `supabase/migrations/0003_leads.sql` — 영업 리드(`leads`, /admin/leads). 문의와 별개인 아웃바운드 잠재고객·경쟁업체 목록.
    url unique index 로 재임포트 시 중복을 막고, `activity_log.entity` 에 `lead` 를 추가하며 realtime publication 에도 넣는다.
-5. 여러 번 실행해도 안전함(idempotent). 스키마를 바꿀 땐 이 파일과 `lib/supabase/types.ts` 를 같이 고친다.
+5. `supabase/migrations/0005_documents.sql` — 견적서·계약서(/admin/documents, 공개 링크 /d/[token]).
+   새 테이블 `documents`, `document_signatures`(서명 감사 기록), `document_events`(열람·서명·PDF 기록 = 레이트 리밋 기준),
+   `document_settings`(PLUCK 공급자 정보·도장 1행), `document_counters`(Q-/C-연도-번호), private 버킷 `document-files`(PNG).
+   기존 테이블·데이터는 건드리지 않는다. anon 정책 없음: 공개 페이지는 서버가 토큰을 확인한 뒤 service role 로만 읽고 쓴다.
+   트리거가 번호 발급, 발송 후 내용 수정 금지, 서명 기록 고정, 서명된 문서 삭제 금지를 강제한다.
+6. 여러 번 실행해도 안전함(idempotent). 스키마를 바꿀 땐 이 파일과 `lib/supabase/types.ts` 를 같이 고친다.
 
 만들어지는 것: `admins`(seed `admin@pluck.co.kr`), `inquiries`, `clients`, `projects`,
 `project_tasks`, `project_payments`, `activity_log`, `is_admin()`, 입금 합계 트리거,
@@ -61,6 +66,7 @@ Authentication → URL Configuration
 | `ADMIN_EMAILS` | - | 쉼표 구분. 기본 `admin@pluck.co.kr` |
 | `DISCORD_WEBHOOK_URL` | - | 새 문의 알림 채널 웹훅 |
 | `IP_HASH_SALT` | - | 레이트 리밋용 IP 해시 솔트(긴 랜덤 문자열) |
+| `DOCUMENT_RENDER_SECRET` | - | 서버 PDF 렌더 티켓 서명 키. 없으면 service role 키에서 파생 |
 
 키가 없으면: 사이트는 그대로 빌드되고, `/contact` 는 메일(admin@pluck.co.kr) 안내로, `/admin/login` 은
 설정 안내로 표시된다. `/contact` 는 빌드 시점에 정적 생성되므로 env 추가 후 **재배포** 해야 폼이 켜진다.

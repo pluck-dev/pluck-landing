@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo } from "react";
 import { usePathname } from "next/navigation";
-import { Briefcase, Inbox, LayoutDashboard, Target, Users, X } from "lucide-react";
+import { Briefcase, FileText, Inbox, LayoutDashboard, Target, Users, X } from "lucide-react";
 import { signOut } from "../../login/actions";
 import { ClientDetailView, ClientListView } from "./clients";
 import { DashboardView } from "./dashboard";
+import { DocumentEditorView, DocumentListView, DocumentSettingsView } from "./documents";
 import { InquiryDetailView, InquiryListView } from "./inquiries";
 import { LeadListView } from "./leads";
 import { ProjectDetailView, ProjectListView } from "./projects";
@@ -18,6 +19,7 @@ const items = [
   { href: "/admin/projects", label: "프로젝트", icon: Briefcase, key: "p" },
   { href: "/admin/clients", label: "고객", icon: Users, key: "c" },
   { href: "/admin/leads", label: "영업 리드", icon: Target, key: "l" },
+  { href: "/admin/documents", label: "견적·계약", icon: FileText, key: "o" },
 ] as const;
 
 export function AdminShell({
@@ -96,7 +98,7 @@ function SideFoot() {
         <br />
         <kbd>g</kbd> <kbd>p</kbd> 프로젝트 · <kbd>g</kbd> <kbd>c</kbd> 고객
         <br />
-        <kbd>g</kbd> <kbd>l</kbd> 영업 리드
+        <kbd>g</kbd> <kbd>l</kbd> 영업 리드 · <kbd>g</kbd> <kbd>o</kbd> 견적·계약
         <br />
         <kbd>/</kbd> 검색 · <kbd>Esc</kbd> 입력 해제
       </p>
@@ -136,7 +138,7 @@ function Toasts() {
   );
 }
 
-/** g d / g i / g p / g c / g l switch tabs, / focuses the page search. */
+/** g d / g i / g p / g c / g l / g o switch tabs, / focuses the page search. */
 function Shortcuts() {
   useEffect(() => {
     let pendingG = 0;
@@ -187,11 +189,13 @@ export function AdminRoutes() {
       projects: "프로젝트",
       clients: "고객",
       leads: "영업 리드",
+      documents: "견적·계약",
     };
     document.title = `${section ? titles[section] ?? "관리자" : "대시보드"} | PLUCK 관리자`;
   }, [section]);
 
-  if (rest.length || (id && !UUID.test(id))) return <NotFound />;
+  const documentPage = section === "documents" && (id === "new" || id === "settings");
+  if (rest.length || (id && !UUID.test(id) && !documentPage)) return <NotFound />;
   switch (section) {
     case undefined:
       return <DashboardView />;
@@ -203,6 +207,10 @@ export function AdminRoutes() {
       return id ? <ClientDetailView key={id} id={id} /> : <ClientListView />;
     case "leads":
       return id ? <NotFound /> : <LeadListView />;
+    case "documents":
+      if (!id) return <DocumentListView />;
+      if (id === "settings") return <DocumentSettingsView />;
+      return id === "new" ? <DocumentEditorView /> : <DocumentEditorView key={id} id={id} />;
     default:
       return <NotFound />;
   }

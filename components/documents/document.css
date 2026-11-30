@@ -1,0 +1,826 @@
+/*
+ * 견적서·계약서 paper. Same rules for the screen sheet, Ctrl+P and the server PDF
+ * (headless Chromium prints this page), so the three match.
+ * Font: full Paperlogy (all 11,172 Hangul syllables), hanja split out by unicode-range.
+ */
+@font-face {
+  font-family: "Paperlogy Doc";
+  src: url("/fonts/paperlogy/doc/paperlogy-doc-400-hanja.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+  unicode-range: U+4E00-9FFF, U+F900-FAFF;
+}
+@font-face {
+  font-family: "Paperlogy Doc";
+  src: url("/fonts/paperlogy/doc/paperlogy-doc-600-hanja.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: block;
+  unicode-range: U+4E00-9FFF, U+F900-FAFF;
+}
+@font-face {
+  font-family: "Paperlogy Doc";
+  src: url("/fonts/paperlogy/doc/paperlogy-doc-800-hanja.woff2") format("woff2");
+  font-weight: 800 900;
+  font-display: block;
+  unicode-range: U+4E00-9FFF, U+F900-FAFF;
+}
+@font-face {
+  font-family: "Paperlogy Doc";
+  src: url("/fonts/paperlogy/doc/paperlogy-doc-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+@font-face {
+  font-family: "Paperlogy Doc";
+  src: url("/fonts/paperlogy/doc/paperlogy-doc-600.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: block;
+}
+@font-face {
+  font-family: "Paperlogy Doc";
+  src: url("/fonts/paperlogy/doc/paperlogy-doc-800.woff2") format("woff2");
+  font-weight: 800 900;
+  font-display: block;
+}
+
+@page {
+  size: A4;
+  margin: 17mm 15mm 16mm;
+
+  @top-left {
+    font-family: "Paperlogy Doc", sans-serif;
+    font-size: 7.5pt;
+    color: #8a908b;
+    vertical-align: bottom;
+    padding-bottom: 5mm;
+  }
+  @top-right {
+    font-family: "Paperlogy Doc", sans-serif;
+    font-size: 7.5pt;
+    color: #8a908b;
+    vertical-align: bottom;
+    padding-bottom: 5mm;
+  }
+  @bottom-right {
+    font-family: "Paperlogy Doc", sans-serif;
+    font-size: 7.5pt;
+    color: #8a908b;
+    vertical-align: top;
+    padding-top: 5mm;
+  }
+}
+
+.doc-paper {
+  --doc-ink: #1d211f;
+  --doc-muted: #6c726d;
+  --doc-line: #c9cec7;
+  --doc-rule: #1d211f;
+  --doc-soft: #f1f2ee;
+  --doc-blue: #3558e8;
+
+  position: relative;
+  box-sizing: border-box;
+  width: 210mm;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 17mm 15mm 18mm;
+  background: #fff;
+  color: var(--doc-ink);
+  font-family: "Paperlogy Doc", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.6;
+  font-weight: 400;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  border: 1px solid #e2e4de;
+}
+
+.doc-paper *,
+.doc-paper *::before,
+.doc-paper *::after {
+  box-sizing: border-box;
+}
+
+.doc-paper h1,
+.doc-paper h2,
+.doc-paper h3,
+.doc-paper p,
+.doc-paper dl,
+.doc-paper dd,
+.doc-paper ol,
+.doc-paper ul {
+  margin: 0;
+  padding: 0;
+}
+
+.doc-paper table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+/* Tailwind preflight sets img { max-width: 100% }, which shrinks absolutely positioned seals. */
+.doc-seal-img,
+.doc-sig-seal {
+  max-width: none;
+}
+
+.doc-paper .doc-title {
+  margin: 6mm 0 7mm;
+}
+
+/* Keep the totals with at least the last item row (no orphaned totals page). */
+.doc-items {
+  break-after: avoid;
+}
+.doc-totals {
+  break-before: avoid;
+}
+
+.doc-muted {
+  color: var(--doc-muted);
+}
+
+/* Header: wordmark + number on the left, QR on the right */
+.doc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8mm;
+  padding-bottom: 4mm;
+  border-bottom: 1.5pt solid var(--doc-rule);
+}
+
+.doc-head-brand {
+  display: grid;
+  gap: 1.5mm;
+}
+
+.doc-wordmark {
+  font-weight: 800;
+  font-size: 15pt;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--doc-blue);
+}
+
+.doc-head-number {
+  font-size: 8.5pt;
+  color: var(--doc-muted);
+}
+
+.doc-head-number strong {
+  color: var(--doc-ink);
+  font-weight: 600;
+  margin-left: 1.5mm;
+}
+
+.doc-qr {
+  display: grid;
+  justify-items: center;
+  gap: 1mm;
+  flex: none;
+}
+
+.doc-qr-svg {
+  display: block;
+  width: 21mm;
+  height: 21mm;
+}
+
+.doc-qr-empty {
+  display: grid;
+  place-items: center;
+  width: 21mm;
+  height: 21mm;
+  border: 1px dashed var(--doc-line);
+  color: var(--doc-muted);
+  font-size: 7pt;
+  text-align: center;
+}
+
+.doc-qr-caption {
+  font-size: 7pt;
+  color: var(--doc-muted);
+  white-space: nowrap;
+}
+
+.doc-title {
+  text-align: center;
+  font-size: 20pt;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+}
+
+.doc-title.is-spaced {
+  letter-spacing: 0.6em;
+  text-indent: 0.6em;
+}
+
+/* key/value lists */
+.doc-kv {
+  display: grid;
+  gap: 0.6mm;
+}
+
+.doc-kv-row {
+  display: grid;
+  grid-template-columns: 19mm 1fr;
+  gap: 2mm;
+}
+
+.doc-kv dt {
+  color: var(--doc-muted);
+}
+
+/* Quote: recipient + provider */
+.doc-parties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7mm;
+  align-items: start;
+  break-inside: avoid;
+}
+
+.doc-to {
+  display: grid;
+  gap: 2.5mm;
+}
+
+.doc-to-name {
+  font-size: 13pt;
+  padding-bottom: 1.5mm;
+  border-bottom: 1px solid var(--doc-rule);
+}
+
+.doc-to-name strong {
+  font-weight: 700;
+  margin-right: 1.5mm;
+}
+
+.doc-to-title {
+  font-weight: 600;
+}
+
+.doc-to-lead {
+  margin-top: 1mm;
+}
+
+.doc-provider {
+  border-top: 1.5pt solid var(--doc-rule);
+  font-size: 8.8pt;
+}
+
+.doc-provider caption {
+  caption-side: top;
+  text-align: left;
+  font-weight: 700;
+  padding-bottom: 1.5mm;
+}
+
+.doc-provider th,
+.doc-provider td {
+  border-bottom: 1px solid var(--doc-line);
+  padding: 1.4mm 2mm;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.doc-provider th {
+  width: 27mm;
+  background: var(--doc-soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.doc-provider-rep {
+  position: relative;
+}
+
+.doc-seal-slot {
+  position: relative;
+  display: inline-block;
+  margin-left: 4mm;
+  color: var(--doc-muted);
+}
+
+.doc-seal-img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18mm;
+  height: 13mm;
+  object-fit: contain;
+  transform: translate(-50%, -50%);
+  mix-blend-mode: multiply;
+}
+
+/* 합계 금액 line */
+.doc-sum {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 5mm;
+  margin: 7mm 0 5mm;
+  padding: 3.2mm 4mm;
+  border-top: 1.5pt solid var(--doc-rule);
+  border-bottom: 1.5pt solid var(--doc-rule);
+  break-inside: avoid;
+}
+
+.doc-sum-label {
+  display: grid;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.doc-sum-label small {
+  font-weight: 400;
+  font-size: 7.5pt;
+  color: var(--doc-muted);
+}
+
+.doc-sum-korean {
+  font-size: 12pt;
+  font-weight: 700;
+}
+
+.doc-sum-number {
+  font-size: 12pt;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Items */
+.doc-items {
+  margin-top: 2mm;
+  font-size: 8.8pt;
+}
+
+.doc-items .c-no {
+  width: 10mm;
+}
+.doc-items .c-qty {
+  width: 13mm;
+}
+.doc-items .c-unit {
+  width: 13mm;
+}
+.doc-items .c-price {
+  width: 26mm;
+}
+.doc-items .c-amount {
+  width: 28mm;
+}
+
+.doc-items thead th {
+  background: var(--doc-soft);
+  border-top: 1.5pt solid var(--doc-rule);
+  border-bottom: 1px solid var(--doc-rule);
+  padding: 1.8mm 2mm;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.doc-items td {
+  border-bottom: 1px solid var(--doc-line);
+  padding: 2mm;
+  vertical-align: top;
+}
+
+.doc-items tr {
+  break-inside: avoid;
+}
+
+.doc-items .t-c {
+  text-align: center;
+}
+
+.doc-items .t-r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.doc-items .t-name strong {
+  display: block;
+  font-weight: 600;
+}
+
+.doc-item-desc {
+  display: block;
+  margin-top: 0.5mm;
+  color: var(--doc-muted);
+  font-size: 8.2pt;
+  white-space: pre-line;
+}
+
+.doc-totals {
+  width: 78mm !important;
+  margin: 3mm 0 0 auto;
+  font-size: 9pt;
+  break-inside: avoid;
+}
+
+.doc-totals th,
+.doc-totals td {
+  padding: 1.4mm 2mm;
+  border-bottom: 1px solid var(--doc-line);
+}
+
+.doc-totals th {
+  text-align: left;
+  font-weight: 400;
+  color: var(--doc-muted);
+}
+
+.doc-totals td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-totals .is-total th,
+.doc-totals .is-total td {
+  border-top: 1px solid var(--doc-rule);
+  border-bottom: 1.5pt solid var(--doc-rule);
+  color: var(--doc-ink);
+  font-weight: 700;
+  font-size: 10.5pt;
+}
+
+/* Payment terms / notes */
+.doc-terms {
+  display: grid;
+  gap: 4mm;
+  margin-top: 7mm;
+}
+
+.doc-term {
+  break-inside: avoid;
+}
+
+.doc-term h2,
+.doc-audit h2,
+.doc-annex-title {
+  font-size: 9.5pt;
+  font-weight: 700;
+  margin-bottom: 1.2mm;
+  break-after: avoid;
+}
+
+.doc-term p {
+  white-space: pre-line;
+}
+
+/* Contract */
+.doc-contract-lead {
+  margin-bottom: 5mm;
+}
+
+.doc-overview {
+  border-top: 1.5pt solid var(--doc-rule);
+  border-bottom: 1.5pt solid var(--doc-rule);
+  margin-bottom: 7mm;
+  break-inside: avoid;
+}
+
+.doc-overview th,
+.doc-overview td {
+  padding: 1.8mm 3mm;
+  border-bottom: 1px solid var(--doc-line);
+  text-align: left;
+}
+
+.doc-overview th {
+  width: 30mm;
+  background: var(--doc-soft);
+  font-weight: 600;
+}
+
+.doc-overview strong {
+  font-weight: 700;
+}
+
+.doc-body {
+  display: grid;
+  gap: 4.2mm;
+}
+
+.doc-clause {
+  display: grid;
+  gap: 1.2mm;
+}
+
+.doc-clause-lead {
+  display: grid;
+  gap: 1.2mm;
+  break-inside: avoid;
+}
+
+.doc-clause h3 {
+  font-size: 10pt;
+  font-weight: 700;
+  break-after: avoid;
+}
+
+.doc-clause p,
+.doc-clause li {
+  orphans: 2;
+  widows: 2;
+}
+
+.doc-clause ol,
+.doc-clause ul {
+  list-style: none;
+  display: grid;
+  gap: 0.8mm;
+}
+
+.doc-clause ol li {
+  display: grid;
+  grid-template-columns: 5mm 1fr;
+  break-inside: avoid;
+}
+
+.doc-clause ul li {
+  position: relative;
+  padding-left: 4mm;
+  break-inside: avoid;
+}
+
+.doc-clause ul li::before {
+  content: "·";
+  position: absolute;
+  left: 1mm;
+}
+
+.doc-ol-n {
+  color: var(--doc-ink);
+}
+
+/* Signatures: never split */
+.doc-sign-area {
+  margin-top: 9mm;
+  break-inside: avoid;
+}
+
+.doc-sign-lead {
+  text-align: center;
+  margin-bottom: 2mm;
+}
+
+.doc-sign-date {
+  text-align: center;
+  font-weight: 600;
+  margin-bottom: 2mm;
+}
+
+.doc-sigs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7mm;
+  margin-top: 4mm;
+}
+
+.doc-sig {
+  border-top: 1.5pt solid var(--doc-rule);
+  padding-top: 2.5mm;
+  display: grid;
+  gap: 1.5mm;
+  break-inside: avoid;
+}
+
+.doc-sig-role {
+  font-weight: 700;
+}
+
+.doc-sig-line {
+  position: relative;
+  height: 19mm;
+  border-bottom: 1px solid var(--doc-line);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 2mm;
+}
+
+.doc-sig-hint {
+  color: var(--doc-muted);
+}
+
+.doc-sig-img {
+  position: absolute;
+  right: 12mm;
+  top: 50%;
+  height: 17mm;
+  max-width: 62mm;
+  object-fit: contain;
+  transform: translateY(-50%);
+  mix-blend-mode: multiply;
+}
+
+.doc-sig-seal {
+  position: absolute;
+  right: 0.5mm;
+  top: 50%;
+  width: 28mm;
+  height: 16mm;
+  object-fit: contain;
+  transform: translateY(-50%);
+  mix-blend-mode: multiply;
+}
+
+.doc-sig-date {
+  font-size: 7.8pt;
+  color: var(--doc-muted);
+}
+
+.doc-annex {
+  margin-top: 10mm;
+}
+
+.doc-annex .doc-items {
+  margin-top: 0;
+}
+
+.doc-audit {
+  margin-top: 9mm;
+  padding: 3mm 4mm;
+  background: var(--doc-soft);
+  font-size: 7.8pt;
+  break-inside: avoid;
+}
+
+.doc-audit .doc-kv-row {
+  grid-template-columns: 20mm 1fr;
+}
+
+.doc-audit dd {
+  overflow-wrap: anywhere;
+}
+
+.doc-audit > p {
+  margin-top: 1.5mm;
+}
+
+.doc-void-mark {
+  position: absolute;
+  top: 46mm;
+  left: 50%;
+  transform: translateX(-50%) rotate(-8deg);
+  padding: 2mm 8mm;
+  border: 2.5pt solid #c8372d;
+  color: #c8372d;
+  font-size: 26pt;
+  font-weight: 800;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* Narrow screens only: reflow (print/PDF always uses the A4 layout above). */
+@media screen and (max-width: 640px) {
+  .doc-paper {
+    width: 100%;
+    padding: 22px 18px 28px;
+    font-size: 14px;
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .doc-head {
+    padding-bottom: 14px;
+  }
+
+  .doc-qr-svg,
+  .doc-qr-empty {
+    width: 64px;
+    height: 64px;
+  }
+
+  .doc-paper .doc-title {
+    margin: 24px 0 28px;
+    font-size: 24px;
+  }
+
+  .doc-parties,
+  .doc-sigs {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+
+  .doc-kv-row {
+    grid-template-columns: 76px 1fr;
+  }
+
+  .doc-provider th {
+    width: 104px;
+  }
+
+  .doc-sum {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 12px 4px;
+  }
+
+  .doc-items,
+  .doc-items tbody,
+  .doc-items tr,
+  .doc-items td {
+    display: block;
+  }
+
+  .doc-items colgroup,
+  .doc-items thead {
+    display: none;
+  }
+
+  .doc-items tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--doc-line);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 12px;
+  }
+
+  .doc-items td {
+    border: 0;
+    padding: 0;
+  }
+
+  .doc-items td.t-name {
+    grid-column: 1 / -1;
+    margin-bottom: 4px;
+  }
+
+  .doc-items td[data-label="번호"] {
+    display: none;
+  }
+
+  .doc-items td.t-r,
+  .doc-items td.t-c {
+    text-align: left;
+  }
+
+  .doc-items td[data-label="수량"]::before,
+  .doc-items td[data-label="단위"]::before,
+  .doc-items td[data-label="단가"]::before,
+  .doc-items td[data-label="금액"]::before {
+    content: attr(data-label) " ";
+    color: var(--doc-muted);
+  }
+
+  .doc-items td.t-amount {
+    font-weight: 700;
+  }
+
+  .doc-totals {
+    width: 100% !important;
+  }
+
+  .doc-sig-line {
+    height: 72px;
+  }
+
+  .doc-sig-img {
+    height: 64px;
+    max-width: 70%;
+    right: 48px;
+  }
+
+  .doc-sig-seal,
+  .doc-seal-img {
+    width: 60px;
+    height: 60px;
+  }
+
+  .doc-void-mark {
+    top: 120px;
+    font-size: 30px;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .doc-screen-only {
+    display: none !important;
+  }
+
+  .doc-paper {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}

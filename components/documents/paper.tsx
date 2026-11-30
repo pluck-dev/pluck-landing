@@ -1,0 +1,475 @@
+import "./document.css";
+import type {
+  DocumentItem,
+  DocumentKind,
+  DocumentOptions,
+  DocumentProvider,
+  DocumentStatus,
+} from "@/lib/supabase/types";
+import {
+  documentNumber,
+  formatNumber,
+  formatWon,
+  kindLabels,
+  koreanAmount,
+  kstStamp,
+  longDate,
+} from "@/lib/documents/format";
+import { DocumentBody } from "./body";
+import { QrSvg } from "./qr";
+
+/**
+ * The document itself: one component for the admin preview, the public page
+ * (/d/[token]), browser printing and the server PDF, so all four look the same.
+ * Everything is rendered as React text (escaped); images are data: URLs.
+ */
+export type PaperDoc = {
+  kind: DocumentKind;
+  number: string | null;
+  version: number;
+  status: DocumentStatus;
+  title: string;
+  recipient_company: string;
+  recipient_name: string;
+  recipient_email: string;
+  recipient_phone: string;
+  recipient_address: string;
+  issue_date: string;
+  valid_until: string | null;
+  term_start: string | null;
+  term_end: string | null;
+  items: DocumentItem[];
+  subtotal: number;
+  vat: number;
+  total: number;
+  notes: string;
+  payment_terms: string;
+  body: string;
+  options: DocumentOptions;
+  signed_at: string | null;
+  content_hash: string | null;
+};
+
+export type PaperSignature = {
+  role: "client" | "provider";
+  signer_name: string;
+  signer_title: string;
+  signed_at: string;
+  /** data:image/png;base64,... */
+  image: string | null;
+};
+
+type Props = {
+  doc: PaperDoc;
+  provider: DocumentProvider;
+  signatures: PaperSignature[];
+  /** Seal shown in the provider block before the document is sent (admin preview). */
+  providerSeal?: string | null;
+  /** Public URL encoded in the QR. null = not sent yet (placeholder box). */
+  url: string | null;
+};
+
+export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: Props) {
+  const client = signatures.find((s) => s.role === "client") ?? null;
+  const providerSig = signatures.find((s) => s.role === "provider") ?? null;
+  const seal = providerSig?.image ?? providerSeal ?? null;
+  const number = documentNumber(doc.number, doc.version);
+  const kindLabel = kindLabels[doc.kind];
+
+  return (
+    <article className={`doc-paper doc-${doc.kind} is-${doc.status}`} lang="ko">
+      <PageMarginBoxes label={`${kindLabel} ${number}`} provider={provider.company_name} />
+      {doc.status === "void" && (
+        <div className="doc-void-mark" aria-label="무효 처리된 문서">
+          무효
+        </div>
+      )}
+
+      <header className="doc-head">
+        <div className="doc-head-brand">
+          <span className="doc-wordmark">PLUCK</span>
+          <span className="doc-head-number">
+            문서번호 <strong>{number}</strong>
+          </span>
+        </div>
+        <div className="doc-qr">
+          {url ? (
+            <QrSvg value={url} label="이 문서의 원본 주소 QR 코드" />
+          ) : (
+            <span className="doc-qr-empty">발송 후 생성</span>
+          )}
+          <span className="doc-qr-caption">QR로 원본 확인</span>
+        </div>
+      </header>
+
+      <h1 className={`doc-title ${doc.kind === "quote" ? "is-spaced" : ""}`}>
+        {doc.kind === "quote" ? "견적서" : "외주 개발 계약서"}
+      </h1>
+
+      {doc.kind === "quote" ? (
+        <QuoteTop doc={doc} provider={provider} seal={seal} />
+      ) : (
+        <ContractTop doc={doc} provider={provider} />
+      )}
+
+      {doc.kind === "quote" ? (
+        <>
+          <Items doc={doc} />
+          <Terms doc={doc} />
+          <section className="doc-sign-area" aria-label="승인">
+            <p className="doc-sign-lead">위 견적 내용을 확인하고 승인합니다.</p>
+            <div className="doc-sigs">
+              <SignatureBlock
+                role="공급자"
+                company={provider.company_name}
+                person={`대표 ${provider.representative}`}
+                image={seal}
+                signedAt={providerSig?.signed_at ?? null}
+                stamp
+              />
+              <SignatureBlock
+                role="승인 (고객)"
+                company={doc.recipient_company || doc.recipient_name}
+                person={client ? signerLine(client) : doc.recipient_name}
+                image={client?.image ?? null}
+                signedAt={client?.signed_at ?? null}
+              />
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
+          <DocumentBody body={doc.body} />
+          <section className="doc-sign-area" aria-label="서명">
+            <p className="doc-sign-lead">
+              위 계약을 증명하기 위하여 계약서를 작성하고 양 당사자가 전자서명한다.
+            </p>
+            <p className="doc-sign-date">{longDate(doc.issue_date)}</p>
+            <div className="doc-sigs">
+              <SignatureBlock
+                role="갑 (발주자)"
+                company={doc.recipient_company || doc.recipient_name}
+                person={client ? signerLine(client) : doc.recipient_name}
+                address={doc.recipient_address}
+                image={client?.image ?? null}
+                signedAt={client?.signed_at ?? null}
+              />
+              <SignatureBlock
+                role="을 (수급자)"
+                company={provider.company_name}
+                person={`대표 ${provider.representative}`}
+                address={provider.address}
+                bizNo={provider.business_number}
+                image={seal}
+                signedAt={providerSig?.signed_at ?? null}
+                stamp
+              />
+            </div>
+          </section>
+          {doc.signed_at && doc.content_hash && <Audit doc={doc} signatures={signatures} />}
+          {doc.items.length > 0 && (
+            <section className="doc-annex">
+              <h2 className="doc-annex-title">별첨. 견적 내역</h2>
+              <Items doc={doc} />
+            </section>
+          )}
+        </>
+      )}
+
+      {doc.kind === "quote" && doc.signed_at && doc.content_hash && (
+        <Audit doc={doc} signatures={signatures} />
+      )}
+    </article>
+  );
+}
+
+function signerLine(s: PaperSignature) {
+  return s.signer_title ? `${s.signer_title} ${s.signer_name}` : s.signer_name;
+}
+
+/** @page header/footer text (Chrome prints margin boxes; numbers are n / N). */
+function PageMarginBoxes({ label, provider }: { label: string; provider: string }) {
+  const clean = (v: string) => v.replace(/[^\p{L}\p{N} ()\-.·]/gu, "").slice(0, 80);
+  const css = `@page{@top-left{content:"${clean(provider)}"}@top-right{content:"${clean(label)}"}@bottom-right{content:counter(page) " / " counter(pages)}}`;
+  return <style>{css}</style>;
+}
+
+function QuoteTop({
+  doc,
+  provider,
+  seal,
+}: {
+  doc: PaperDoc;
+  provider: DocumentProvider;
+  seal: string | null;
+}) {
+  return (
+    <>
+      <section className="doc-parties">
+        <div className="doc-to">
+          <p className="doc-to-name">
+            <strong>{doc.recipient_company || doc.recipient_name || "고객"}</strong> 귀하
+          </p>
+          <dl className="doc-kv">
+            {doc.recipient_company && doc.recipient_name && (
+              <Row k="담당자" v={doc.recipient_name} />
+            )}
+            {doc.recipient_phone && <Row k="연락처" v={doc.recipient_phone} />}
+            {doc.recipient_email && <Row k="이메일" v={doc.recipient_email} />}
+            <Row k="견적일" v={longDate(doc.issue_date)} />
+            {doc.valid_until && <Row k="유효기간" v={`${longDate(doc.valid_until)}까지`} />}
+          </dl>
+          {doc.title && <p className="doc-to-title">건명: {doc.title}</p>}
+          <p className="doc-to-lead">아래와 같이 견적합니다.</p>
+        </div>
+        <ProviderTable provider={provider} seal={seal} />
+      </section>
+
+      <div className="doc-sum">
+        <span className="doc-sum-label">
+          합계 금액
+          <small>부가세 포함</small>
+        </span>
+        <span className="doc-sum-korean">{koreanAmount(doc.total)}</span>
+        <span className="doc-sum-number">₩{formatNumber(doc.total)}</span>
+      </div>
+    </>
+  );
+}
+
+function ProviderTable({ provider, seal }: { provider: DocumentProvider; seal: string | null }) {
+  return (
+    <table className="doc-provider">
+      <caption>공급자</caption>
+      <tbody>
+        <tr>
+          <th scope="row">상호</th>
+          <td>{provider.company_name}</td>
+        </tr>
+        <tr>
+          <th scope="row">대표자</th>
+          <td className="doc-provider-rep">
+            {provider.representative}
+            <span className="doc-seal-slot">
+              (인)
+              {seal && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={seal} alt="공급자 도장" className="doc-seal-img" />
+              )}
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row">사업자등록번호</th>
+          <td>{provider.business_number}</td>
+        </tr>
+        <tr>
+          <th scope="row">주소</th>
+          <td>{provider.address}</td>
+        </tr>
+        <tr>
+          <th scope="row">연락처</th>
+          <td>{provider.phone}</td>
+        </tr>
+        <tr>
+          <th scope="row">이메일</th>
+          <td>{provider.email}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function ContractTop({ doc, provider }: { doc: PaperDoc; provider: DocumentProvider }) {
+  const client = doc.recipient_company || doc.recipient_name || "발주자";
+  const term =
+    doc.term_start && doc.term_end
+      ? `${longDate(doc.term_start)} ~ ${longDate(doc.term_end)}`
+      : doc.term_start
+        ? `${longDate(doc.term_start)}부터`
+        : "본문 제3조에 따름";
+  return (
+    <>
+      <p className="doc-contract-lead">
+        {client}(이하 &quot;갑&quot;)과 {provider.company_name}(이하 &quot;을&quot;)은 아래 프로젝트의 개발 업무에 관하여 다음과 같이 계약을 체결한다.
+      </p>
+      <table className="doc-overview">
+        <tbody>
+          <tr>
+            <th scope="row">계약명</th>
+            <td>{doc.title || "외주 개발"}</td>
+          </tr>
+          <tr>
+            <th scope="row">계약 금액</th>
+            <td>
+              <strong>{koreanAmount(doc.total)}</strong> (₩{formatNumber(doc.total)}, 부가세 포함)
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">계약 기간</th>
+            <td>{term}</td>
+          </tr>
+          <tr>
+            <th scope="row">계약일</th>
+            <td>{longDate(doc.issue_date)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function Items({ doc }: { doc: PaperDoc }) {
+  return (
+    <>
+      <table className="doc-items">
+        <colgroup>
+          <col className="c-no" />
+          <col className="c-name" />
+          <col className="c-qty" />
+          <col className="c-unit" />
+          <col className="c-price" />
+          <col className="c-amount" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">번호</th>
+            <th scope="col">품목 · 내용</th>
+            <th scope="col">수량</th>
+            <th scope="col">단위</th>
+            <th scope="col">단가</th>
+            <th scope="col">금액</th>
+          </tr>
+        </thead>
+        <tbody>
+          {doc.items.length ? (
+            doc.items.map((item, i) => (
+              <tr key={i}>
+                <td className="t-c" data-label="번호">{i + 1}</td>
+                <td className="t-name" data-label="품목">
+                  <strong>{item.name}</strong>
+                  {item.description && <span className="doc-item-desc">{item.description}</span>}
+                </td>
+                <td className="t-r" data-label="수량">{formatNumber(item.qty)}</td>
+                <td className="t-c" data-label="단위">{item.unit}</td>
+                <td className="t-r" data-label="단가">{formatNumber(item.unit_price)}</td>
+                <td className="t-r t-amount" data-label="금액">{formatNumber(item.amount)}</td>
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td colSpan={6} className="t-c doc-muted">품목이 없습니다.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <table className="doc-totals">
+        <tbody>
+          <tr>
+            <th scope="row">공급가액</th>
+            <td>{formatWon(doc.subtotal)}</td>
+          </tr>
+          <tr>
+            <th scope="row">부가세 (10%)</th>
+            <td>{formatWon(doc.vat)}</td>
+          </tr>
+          <tr className="is-total">
+            <th scope="row">합계</th>
+            <td>{formatWon(doc.total)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function Terms({ doc }: { doc: PaperDoc }) {
+  if (!doc.payment_terms && !doc.notes) return null;
+  return (
+    <section className="doc-terms">
+      {doc.payment_terms && (
+        <div className="doc-term">
+          <h2>결제 조건</h2>
+          <p>{doc.payment_terms}</p>
+        </div>
+      )}
+      {doc.notes && (
+        <div className="doc-term">
+          <h2>비고</h2>
+          <p>{doc.notes}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SignatureBlock({
+  role,
+  company,
+  person,
+  address,
+  bizNo,
+  image,
+  signedAt,
+  stamp = false,
+}: {
+  role: string;
+  company: string;
+  person: string;
+  address?: string;
+  bizNo?: string;
+  image: string | null;
+  signedAt: string | null;
+  stamp?: boolean;
+}) {
+  return (
+    <div className={`doc-sig ${image ? "is-signed" : ""}`}>
+      <p className="doc-sig-role">{role}</p>
+      <dl className="doc-kv">
+        <Row k="상호" v={company} />
+        {bizNo !== undefined && <Row k="사업자번호" v={bizNo} />}
+        {address !== undefined && <Row k="주소" v={address} />}
+        <Row k={stamp ? "대표자" : "서명자"} v={person} />
+      </dl>
+      <div className="doc-sig-line">
+        <span className="doc-sig-hint">{stamp ? "(인)" : "(서명)"}</span>
+        {image && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={image} alt={`${role} 서명`} className={stamp ? "doc-sig-seal" : "doc-sig-img"} />
+        )}
+      </div>
+      <p className="doc-sig-date">{signedAt ? kstStamp(signedAt) : " "}</p>
+    </div>
+  );
+}
+
+function Audit({ doc, signatures }: { doc: PaperDoc; signatures: PaperSignature[] }) {
+  const hash = doc.content_hash ?? "";
+  return (
+    <section className="doc-audit" aria-label="전자서명 기록">
+      <h2>전자서명 기록</h2>
+      <dl className="doc-kv">
+        {signatures.map((s) => (
+          <Row
+            key={s.role}
+            k={s.role === "client" ? "고객 서명" : "공급자 서명"}
+            v={`${signerLine(s)} · ${kstStamp(s.signed_at)}`}
+          />
+        ))}
+        <Row k="문서 해시" v={`SHA-256 ${hash.slice(0, 32)} ${hash.slice(32)}`} />
+      </dl>
+      <p className="doc-muted">
+        서명 시점의 문서 내용으로 계산한 값입니다. 내용이 한 글자라도 바뀌면 값이 달라집니다.
+      </p>
+    </section>
+  );
+}
+
+function Row({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="doc-kv-row">
+      <dt>{k}</dt>
+      <dd>{v || " "}</dd>
+    </div>
+  );
+}

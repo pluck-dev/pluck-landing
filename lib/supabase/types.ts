@@ -1,5 +1,6 @@
 /**
- * Hand-written to match supabase/migrations/0001_crm.sql + 0003_leads.sql + 0004_lead_contacts.sql.
+ * Hand-written to match supabase/migrations/0001_crm.sql + 0003_leads.sql + 0004_lead_contacts.sql
+ * + 0005_documents.sql.
  * Change both together (or regenerate with `supabase gen types typescript`).
  */
 
@@ -221,6 +222,123 @@ export type ActivityLogRow = {
   detail: Json;
 };
 
+// ---------------------------------------------------------------------------
+// 0005_documents.sql: 견적서·계약서
+// ---------------------------------------------------------------------------
+
+export const DOCUMENT_KINDS = ["quote", "contract"] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+export const DOCUMENT_STATUSES = ["draft", "sent", "viewed", "signed", "void"] as const;
+export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
+
+export type DocumentItem = {
+  name: string;
+  description: string;
+  qty: number;
+  unit: string;
+  unit_price: number;
+  amount: number;
+};
+
+export type DocumentOptions = {
+  deposit_percent?: number;
+  warranty_months?: number;
+  court?: string;
+};
+
+/** Provider (PLUCK) block as printed; frozen into documents.provider on send. */
+export type DocumentProvider = {
+  company_name: string;
+  representative: string;
+  email: string;
+  phone: string;
+  address: string;
+  business_number: string;
+};
+
+export type DocumentRow = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  kind: DocumentKind;
+  number: string | null;
+  version: number;
+  status: DocumentStatus;
+  client_id: string | null;
+  project_id: string | null;
+  quote_id: string | null;
+  supersedes_id: string | null;
+  superseded_by: string | null;
+  title: string;
+  recipient_company: string;
+  recipient_name: string;
+  recipient_email: string;
+  recipient_phone: string;
+  recipient_address: string;
+  issue_date: string;
+  valid_until: string | null;
+  term_start: string | null;
+  term_end: string | null;
+  items: DocumentItem[];
+  subtotal: number;
+  vat: number;
+  total: number;
+  currency: "KRW";
+  notes: string;
+  payment_terms: string;
+  body: string;
+  options: DocumentOptions;
+  provider: DocumentProvider | null;
+  public_token: string;
+  view_count: number;
+  sent_at: string | null;
+  viewed_at: string | null;
+  last_viewed_at: string | null;
+  signed_at: string | null;
+  voided_at: string | null;
+  content_hash: string | null;
+  signed_snapshot: Json | null;
+};
+
+export type DocumentSettingsRow = DocumentProvider & {
+  id: number;
+  updated_at: string;
+  signature_path: string | null;
+  deposit_percent: number;
+  warranty_months: number;
+  court: string;
+  quote_valid_days: number;
+};
+
+export type DocumentSignatureRow = {
+  id: string;
+  created_at: string;
+  document_id: string;
+  role: "client" | "provider";
+  signer_name: string;
+  signer_title: string;
+  image_path: string;
+  signed_at: string;
+  ip: string | null;
+  user_agent: string | null;
+  content_hash: string;
+};
+
+export type DocumentEventKind = "view" | "sign" | "sign_failed" | "pdf" | "sent" | "void" | "version";
+
+export type DocumentEventRow = {
+  id: string;
+  created_at: string;
+  document_id: string | null;
+  kind: DocumentEventKind;
+  ip_hash: string | null;
+  user_agent: string | null;
+  detail: Json;
+};
+
+export type DocumentCounterRow = { kind: DocumentKind; year: number; last: number };
+
 /** Insert = Row with server defaults optional. */
 type Insertable<Row, Required extends keyof Row> = Pick<Row, Required> &
   Partial<Omit<Row, Required>>;
@@ -293,6 +411,14 @@ export type Database = {
         ActivityLogRow,
         "actor" | "entity" | "entity_id" | "action"
       >;
+      document_settings: Table<DocumentSettingsRow, never>;
+      document_counters: Table<DocumentCounterRow, "kind" | "year">;
+      documents: Table<DocumentRow, "kind">;
+      document_signatures: Table<
+        DocumentSignatureRow,
+        "document_id" | "role" | "signer_name" | "image_path" | "content_hash"
+      >;
+      document_events: Table<DocumentEventRow, "kind">;
     };
     Views: { [_ in never]: never };
     Functions: {
