@@ -1440,3 +1440,23 @@ a.adm-kpi:hover {
 .adm-doc-approved strong {
   color: #3558e8;
 }
+/* 계약서 문구 수정 (0007) */
+.adm-doc-rev {
+  display: grid;
+  gap: 12px;
+}
+.adm-doc-rev.is-pending {
+  border: 1.5px solid #e0a526;
+}
+.adm-doc-rev-memo {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--sage);
+  overflow-wrap: anywhere;
+}
+.adm-doc-rev-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

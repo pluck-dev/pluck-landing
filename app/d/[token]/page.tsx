@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { after, connection } from "next/server";
 import { DocumentPaper } from "@/components/documents/paper";
+import { RevisionDiff, RevisionHistory } from "@/components/documents/revisions";
 import { documentPasscode, formatWon, isExpired, kindLabels, longDate, statusLabel } from "@/lib/documents/format";
 import { publicRepo } from "@/lib/documents/repo";
+import { isRevisable, revisionViews } from "@/lib/documents/revisions";
 import {
   clientIp,
   contentHash,
@@ -21,6 +23,7 @@ import {
 import { DocumentGate } from "./gate";
 import { optionsOf, withRo } from "@/lib/documents/options";
 import { OptionPickButton, PrintButton, SignFlow, SignTrigger } from "./sign-flow";
+import { RevisionAnswer, RevisionEditorButton, RevisionWithdraw } from "./revision-flow";
 import "./view.css";
 
 const TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
@@ -93,7 +96,11 @@ export default async function DocumentPage({ params, searchParams }: Props) {
     return <Notice title="잠시 후 다시 열어 주세요" body="짧은 시간에 너무 많이 열렸어요." />;
   }
 
-  const [settings, sigRows] = await Promise.all([repo.settings(), repo.signatures(doc.id)]);
+  const [settings, sigRows, revisionRows] = await Promise.all([
+    repo.settings(),
+    repo.signatures(doc.id),
+    doc.kind === "contract" && !rendering ? repo.revisions(doc.id).catch(() => []) : Promise.resolve([]),
+  ]);
   const provider = providerOf(doc, settings);
   const signatures = await paperSignatures(repo, sigRows);
   const providerSeal =
@@ -133,7 +140,14 @@ export default async function DocumentPage({ params, searchParams }: Props) {
 
   const kind = kindLabels[doc.kind];
   const expired = isExpired(doc.kind, doc.valid_until);
-  const signable = (doc.status === "sent" || doc.status === "viewed") && !expired;
+  const open = (doc.status === "sent" || doc.status === "viewed") && !expired;
+  // 계약서 문구 수정 (0007): while a proposal waits for the other side, nobody signs.
+  const revisions = revisionViews(revisionRows);
+  const pendingRevision = revisions.find((r) => r.status === "pending") ?? null;
+  const revisable = isRevisable(doc);
+  const signable = open && !pendingRevision;
+  const expectedHash = contentHash(doc, provider);
+  const names = { client: "고객", provider: provider.company_name };
   const client = signatures.find((s) => s.role === "client");
   const signLabel = doc.kind === "quote" ? "승인하기" : "서명하기";
   const options = optionsOf(doc);
@@ -182,10 +196,19 @@ export default async function DocumentPage({ params, searchParams }: Props) {
             PDF 다운로드
           </a>
           <PrintButton />
+          {revisable && !pendingRevision && (
+            <RevisionEditorButton
+              token={doc.public_token}
+              expectedHash={expectedHash}
+              initialBody={doc.body}
+              defaultName={doc.recipient_name}
+              label="문구 수정 요청"
+            />
+          )}
           {signable && (
             <SignFlow
               token={doc.public_token}
-              expectedHash={contentHash(doc, provider)}
+              expectedHash={expectedHash}
               kind={doc.kind}
               label={signLabel}
               defaultName={doc.recipient_name}
@@ -237,7 +260,59 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           </section>
         )}
 
+        {pendingRevision && (
+          <section className="docv-rev doc-screen-only" aria-label="수정 제안" data-testid="pending-revision">
+            {pendingRevision.author === "provider" ? (
+              <>
+                <h2 className="docv-rev-title">{provider.company_name}에서 문구 수정을 제안했어요</h2>
+                <p className="docv-rev-lead">
+                  확인하고 동의하면 계약서에 바로 반영돼요. 고치고 싶은 곳이 있으면 다시 제안해 주세요.
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 className="docv-rev-title">보낸 수정 요청을 확인하고 있어요</h2>
+                <p className="docv-rev-lead">{provider.company_name}에서 동의하면 계약서에 반영돼요.</p>
+              </>
+            )}
+            {pendingRevision.memo && <p className="docv-rev-memo">“{pendingRevision.memo}”</p>}
+            <RevisionDiff before={pendingRevision.body_before} after={pendingRevision.body_after} />
+            {pendingRevision.author === "provider" ? (
+              <RevisionAnswer
+                token={doc.public_token}
+                revisionId={pendingRevision.id}
+                expectedHash={expectedHash}
+                proposedBody={pendingRevision.body_after}
+                defaultName={doc.recipient_name}
+              />
+            ) : (
+              <RevisionWithdraw token={doc.public_token} revisionId={pendingRevision.id} />
+            )}
+            <p className="docv-rev-block" role="status">
+              수정 제안이 정리되기 전에는 서명할 수 없어요.
+            </p>
+          </section>
+        )}
+
         <div className="docv-sheet">{paper}</div>
+
+        {revisions.length > 0 && (
+          <section className="docv-rev-log doc-screen-only" aria-label="수정 이력">
+            <h2 className="docv-rev-title">수정 이력 {revisions.length}건</h2>
+            <p className="docv-rev-lead">
+              {doc.body_revision > 0
+                ? `지금 보이는 계약서는 수정 ${doc.body_revision}번을 반영한 문구예요. 항목을 누르면 바뀐 곳이 보여요.`
+                : "항목을 누르면 바뀐 곳이 보여요."}
+            </p>
+            <RevisionHistory revisions={revisions} names={names} />
+          </section>
+        )}
+
+        {open && pendingRevision && (
+          <div className="docv-end doc-screen-only">
+            <p>수정 제안이 정리되면 서명할 수 있어요.</p>
+          </div>
+        )}
 
         {signable && (
           <div className="docv-end doc-screen-only">

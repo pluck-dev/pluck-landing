@@ -8,6 +8,13 @@ import { z } from "zod";
 import { documentPasscode, isExpired } from "@/lib/documents/format";
 import { isMultiOption, optionsOf, selectedOf } from "@/lib/documents/options";
 import { publicRepo } from "@/lib/documents/repo";
+import {
+  decideRevision,
+  notifyRevision,
+  proposeRevision,
+  revisionError,
+  REVISION_MEMO_MAX,
+} from "@/lib/documents/revisions";
 import type { SelectedOption } from "@/lib/supabase/types";
 import {
   clientIp,
@@ -80,6 +87,11 @@ export async function signDocument(token: string, raw: unknown): Promise<SignRes
   const parsed = input.safeParse(raw);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "입력값을 확인해 주세요.", "invalid_input");
   const data = parsed.data;
+
+  // 0007: a 문구 수정 waiting for confirmation must be settled first (the DB trigger refuses too).
+  if ((await repo.revisions(doc.id)).some((r) => r.status === "pending")) {
+    return fail("확인을 기다리는 문구 수정 제안이 있어요. 수정 제안을 먼저 처리해 주세요.", "revision_pending");
+  }
 
   const settings = await repo.settings();
   const provider = providerOf(doc, settings);
@@ -189,4 +201,104 @@ export async function unlockDocument(token: string, _prev: UnlockState, form: Fo
   if (!value) return { error: "지금은 문서를 열 수 없어요. 잠시 후 다시 시도해 주세요." };
   (await cookies()).set(GATE_COOKIE, value, gateCookieOptions(token));
   redirect(`/d/${token}`);
+}
+
+// ---------------------------------------------------------------------------
+// 계약서 문구 수정 (0007): the client proposes, or answers the provider's proposal.
+// Same checks as signing: token → gate cookie → rate limit (kind 'revision').
+// ---------------------------------------------------------------------------
+
+export type RevisionActionResult = { ok: true } | { ok: false; error: string };
+
+async function revisionContext(token: string) {
+  if (typeof token !== "string" || !TOKEN.test(token)) return { error: "문서를 찾을 수 없어요." } as const;
+  const repo = publicRepo();
+  if (!repo) return { error: "지금은 저장할 수 없어요. 잠시 후 다시 시도해 주세요." } as const;
+  const h = await headers();
+  const ipHash = hashIp(clientIp(h));
+  const userAgent = h.get("user-agent")?.slice(0, 500) ?? null;
+  if (await isRateLimited(repo, ipHash, "revision")) {
+    return { error: "시도가 너무 많아요. 한 시간 뒤에 다시 시도해 주세요." } as const;
+  }
+  const doc = await repo.byToken(token).catch(() => null);
+  if (!doc || doc.status === "draft") return { error: "문서를 찾을 수 없어요." } as const;
+  const gate = (await cookies()).get(GATE_COOKIE)?.value;
+  if (!verifyGateCookie(token, documentPasscode(doc), gate)) {
+    return { error: "열람 비밀번호를 먼저 입력해 주세요. 새로고침해 주세요." } as const;
+  }
+  const provider = providerOf(doc, await repo.settings());
+  return { repo, doc, provider, ipHash, userAgent } as const;
+}
+
+const proposeInput = z.object({
+  expectedHash: z.string().regex(/^[0-9a-f]{64}$/),
+  body: z.string().max(120_000, "본문이 너무 길어요."),
+  memo: z.string().trim().max(REVISION_MEMO_MAX, `메모는 ${REVISION_MEMO_MAX}자까지 쓸 수 있어요.`),
+  name: z.string().trim().min(1, "이름을 입력해 주세요.").max(60, "이름은 60자까지 쓸 수 있어요."),
+  replaces: z.string().uuid().nullable().optional(),
+});
+
+export async function proposeRevisionAction(token: string, raw: unknown): Promise<RevisionActionResult> {
+  const ctx = await revisionContext(token);
+  if ("error" in ctx) return { ok: false, error: ctx.error ?? "처리하지 못했어요." };
+  const parsed = proposeInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "입력값을 확인해 주세요." };
+  const { repo, doc, provider, ipHash, userAgent } = ctx;
+  try {
+    const result = await proposeRevision(repo, doc, {
+      author: "client",
+      authorName: parsed.data.name,
+      body: parsed.data.body,
+      memo: parsed.data.memo,
+      expectedHash: parsed.data.expectedHash,
+      provider,
+      replaces: parsed.data.replaces ?? null,
+      ipHash,
+      userAgent,
+    });
+    if (!result.ok) return result;
+    await repo.addEvent({
+      document_id: doc.id,
+      kind: "revision",
+      ip_hash: ipHash,
+      user_agent: userAgent,
+      detail: { action: "propose", seq: result.revision.seq, by: "client" },
+    });
+    after(() => notifyRevision(doc, "proposed", result.revision));
+    return { ok: true };
+  } catch (error) {
+    console.error("[documents] revision propose failed", error);
+    return { ok: false, error: revisionError(error) || "저장하지 못했어요. 잠시 후 다시 시도해 주세요." };
+  }
+}
+
+const decideInput = z.object({
+  revisionId: z.string().uuid(),
+  decision: z.enum(["accept", "reject", "withdraw"]),
+  memo: z.string().trim().max(REVISION_MEMO_MAX, `메모는 ${REVISION_MEMO_MAX}자까지 쓸 수 있어요.`),
+});
+
+export async function decideRevisionAction(token: string, raw: unknown): Promise<RevisionActionResult> {
+  const ctx = await revisionContext(token);
+  if ("error" in ctx) return { ok: false, error: ctx.error ?? "처리하지 못했어요." };
+  const parsed = decideInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "입력값을 확인해 주세요." };
+  const { repo, doc, provider, ipHash, userAgent } = ctx;
+  try {
+    const result = await decideRevision(repo, doc, { ...parsed.data, by: "client", provider });
+    if (!result.ok) return result;
+    await repo.addEvent({
+      document_id: doc.id,
+      kind: "revision",
+      ip_hash: ipHash,
+      user_agent: userAgent,
+      detail: { action: parsed.data.decision, seq: result.revision.seq, by: "client" },
+    });
+    const action = parsed.data.decision === "accept" ? "accepted" : parsed.data.decision === "reject" ? "rejected" : "withdrawn";
+    after(() => notifyRevision(doc, action, result.revision));
+    return { ok: true };
+  } catch (error) {
+    console.error("[documents] revision decision failed", error);
+    return { ok: false, error: revisionError(error) || "처리하지 못했어요. 잠시 후 다시 시도해 주세요." };
+  }
 }

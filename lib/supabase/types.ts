@@ -1,6 +1,6 @@
 /**
  * Hand-written to match supabase/migrations/0001_crm.sql + 0003_leads.sql + 0004_lead_contacts.sql
- * + 0005_documents.sql + 0006_document_options_annexes.sql.
+ * + 0005_documents.sql + 0006_document_options_annexes.sql + 0007_document_revisions.sql.
  * Change both together (or regenerate with `supabase gen types typescript`).
  */
 
@@ -345,6 +345,8 @@ export type DocumentRow = {
   notes: string;
   payment_terms: string;
   body: string;
+  /** 0007: number of applied 문구 수정 (accepted document_revisions). 0 = as sent. */
+  body_revision: number;
   options: DocumentOptions;
   /** 0006: [] for none. Part of the content (frozen on send, hashed on sign). */
   annexes: DocumentAnnex[];
@@ -388,7 +390,7 @@ export type DocumentSignatureRow = {
   content_hash: string;
 };
 
-export type DocumentEventKind = "view" | "sign" | "sign_failed" | "pdf" | "sent" | "void" | "version";
+export type DocumentEventKind = "view" | "sign" | "sign_failed" | "pdf" | "sent" | "void" | "version" | "revision";
 
 export type DocumentEventRow = {
   id: string;
@@ -398,6 +400,30 @@ export type DocumentEventRow = {
   ip_hash: string | null;
   user_agent: string | null;
   detail: Json;
+};
+
+// 0007_document_revisions.sql: 계약서 문구 수정 제안 → 상대 확인 ---------------------
+
+export type RevisionParty = "client" | "provider";
+export type RevisionStatus = "pending" | "accepted" | "rejected" | "withdrawn" | "superseded";
+
+export type DocumentRevisionRow = {
+  id: string;
+  created_at: string;
+  document_id: string;
+  /** 1..n per document (assigned by the insert trigger). */
+  seq: number;
+  author: RevisionParty;
+  author_name: string;
+  body_before: string;
+  body_after: string;
+  memo: string;
+  status: RevisionStatus;
+  decided_by: RevisionParty | null;
+  decided_at: string | null;
+  decision_memo: string;
+  ip_hash: string | null;
+  user_agent: string | null;
 };
 
 export type DocumentCounterRow = { kind: DocumentKind; year: number; last: number };
@@ -482,11 +508,19 @@ export type Database = {
         "document_id" | "role" | "signer_name" | "image_path" | "content_hash"
       >;
       document_events: Table<DocumentEventRow, "kind">;
+      document_revisions: Table<
+        DocumentRevisionRow,
+        "document_id" | "seq" | "author" | "body_before" | "body_after"
+      >;
     };
     Views: { [_ in never]: never };
     Functions: {
       is_admin: { Args: Record<string, never>; Returns: boolean };
       purge_expired_inquiries: { Args: Record<string, never>; Returns: number };
+      document_revision_accept: {
+        Args: { p_revision: string; p_decided_by: RevisionParty; p_decision_memo: string; p_content_hash: string | null };
+        Returns: number;
+      };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

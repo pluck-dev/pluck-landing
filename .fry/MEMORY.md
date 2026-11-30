@@ -448,11 +448,11 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - probe.mjs <url> motion|reduce <prefix> (10개 연출 순회), desk.mjs(1440 휠·클릭·mousedown), sign.mjs(서명 이벤트 타임라인), replay.mjs(재방문 봉투·reduce 영상 탭), rec.mjs(터치 점 표시 녹화 → ffmpeg mp4). 결과·진단: discord-codex-bridge data/outputs/1526768620972019765/2026-11-13T07-18-57-411Z/diagnosis.md.
 - 확인 못 함: 실제 삼성 설정·진동·소리 체감, 삼성 인터넷·카카오 인앱·iOS 의 pan-down/길게 누르기 차이, 실제 서버 성공 후 봉투.
 
-# 견적서·계약서(documents): 0005/0006 마이그레이션, /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 계약서 에디터(Tiptap↔light markdown), 별첨, 복사 작성, 안별 견적(A안/B안 quote_options), 서버 PDF(@sparticuz/chromium), 픽스처 e2e
+# 견적서·계약서(documents): 0005/0006/0007 마이그레이션, 계약서 문구 수정 제안·확인(document_revisions), /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 계약서 에디터(Tiptap↔light markdown), 별첨, 복사 작성, 안별 견적(A안/B안 quote_options), 서버 PDF(@sparticuz/chromium), 픽스처 e2e
 
 ## 구조와 WHY (2026-11-30, 오너: "견적서·계약서 작성, QR 열람, 서명, 프린트")
 - 테이블: documents / document_signatures(감사 기록, admin 은 select·insert 만) / document_events(열람·서명·PDF 기록 = 레이트 리밋 기준) / document_settings(1행: 공급자 정보·도장 경로·기본 선금%/하자보수/법원) / document_counters. 기존 테이블은 안 건드림 → activity_log.entity 에 'document' 를 추가하지 않고 document_events 로 따로 기록.
-- **DB 트리거가 규칙의 진짜 강제**: 번호 Q-/C-연도-0001(insert 시, 새 버전은 번호를 들고 와서 version+1), draft 아닐 때 내용 컬럼 변경 금지, signed→void 만 허용, signed_at/content_hash 고정, 서명된 문서 delete 금지. 수정 = '새 버전 만들기'(복사 draft + 옛 것 void + superseded_by).
+- **DB 트리거가 규칙의 진짜 강제**: 번호 Q-/C-연도-0001(insert 시, 새 버전은 번호를 들고 와서 version+1), draft 아닐 때 내용 컬럼 변경 금지, signed→void 만 허용, signed_at/content_hash 고정, 서명된 문서 delete 금지. 수정 = '새 버전 만들기'(복사 draft + 옛 것 void + superseded_by). 단 0007 부터 보낸 계약서 **본문 문구**는 서명 전까지 제안·확인으로 고칠 수 있음(아래 섹션).
 - 관리자 문서 기능만 **서버 액션**(_app/documents-actions.ts, getAdmin 재검사 + 세션 클라이언트 RLS) — 다른 CRM 처럼 브라우저 직접 쓰기가 아님. 이유: 합계·공급자 스냅샷·도장 복사·버전 체인을 서버에서 계산해야 하고, 같은 코드가 픽스처 저장소에도 돌게 하려고. 캐시는 useQuery(["documents"]), realtime 구독 없음.
 - 공개 /d/[token]: 토큰 192비트(DB default, base64url 32자). anon 정책 없음 → 서버가 토큰 검증 후 service role(lib/documents/repo.ts publicRepo). draft·없는 토큰은 같은 "찾을 수 없어요"(열거 방지). noindex 메타 + X-Robots-Tag + Referrer-Policy no-referrer(next.config headers), robots disallow /d/, **Analytics·SourceTracker 에서 /d/ 제외**(토큰이 Meta/GA 로 새지 않게).
 - 서명: expectedHash(페이지 렌더 때 계산한 sha256) 를 같이 보내 서버가 재계산 비교 → 내용이 바뀌었으면 거부. PNG 매직/IHDR/크기·300KB 검사, Storage document-files/signatures/<id>/client-*.png, 조건부 update(status in sent,viewed). 첫 열람·서명 시 Discord(DISCORD_WEBHOOK_URL, 문의와 같은 채널). 열람 기록은 after().
@@ -502,6 +502,19 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - Oinzi 프로필 PLUCK 로 SQL Editor 에서 실행(생성기 C:\Temp\pluck-docs2\oinzi\make.py → node D:\auto-browser\native\agent.mjs <script>). Q-2026-0001 md5(to_jsonb - 새 컬럼) 적용 전후 동일(468993f2…), annexes [] / quote_options·selected_option NULL, 제약 3개·가드 함수 갱신 확인.
 - SQL Editor 자동화 함정: Run 버튼 = `button[data-testid=sql-run-button]`. task.js 로 넘기는 템플릿 리터럴 안 정규식의 `\s`·`\b` 는 백슬래시가 먹혀 실패 → 셀렉터·startsWith 사용. `drop trigger` 가 있으면 "Run query" 확인 다이얼로그. 결과 패널 innerText 는 넓은 표의 오른쪽 열이 잘림 → 확인 쿼리는 열을 적게.
 - 로컬: PG17 클러스터 C:\Temp\pluck-docs\pg 를 포트 55432 로 띄워 stub+0001~0006(0006 두 번) + 트리거 테스트 C:\Temp\pluck-docs2\t6.sql·t6b.sql.
+
+## 계약서 문구 수정 제안 → 상대 확인 (0007, 2026-11-30, 오너: "서명 전까지 서로 문구 수정, 확인 버튼, 이력 남게")
+- 범위: **계약서 본문(documents.body)만**, sent/viewed 동안만. 금액·품목·별첨은 여전히 '새 버전 만들기'. 모델 = 제안 → 상대가 동의(반영)/다시 제안/거절, 작성자는 취소. 문서당 pending 1개(partial unique index). pending 이 있으면 서명 불가(화면 + signDocument + DB 트리거 3중).
+- document_revisions = append-only 이력(seq 트리거 부여, body_before/after 전문 저장, status pending→accepted|rejected|withdrawn|superseded 한 번만). insert 트리거가 body_before = 현재 body 를 강제 → 낡은 화면에서 낸 제안은 DB 에서 거절. 상대 제안에 "다시 제안" = 기존 것 superseded(내 것이면 withdrawn) 후 새 insert(두 단계, 실패 시 재시도면 됨).
+- **본문 반영은 RPC document_revision_accept 만**(security invoker, 한 트랜잭션: 제안 accepted → body + body_revision+1 → 공급자 도장 행 추가). documents 가드는 보낸 계약서의 body 변경을 "body_revision+1 이고, 같은 트랜잭션(decided_at = now())에 accepted 된 제안의 before/after 와 일치"할 때만 허용 → REST 로 본문 직접 수정 불가. draft 에서 body_revision 변경 금지.
+- 공급자 도장: 0005 의 unique(document_id, role) 를 지우고 client 만 partial unique. 반영마다 같은 도장 파일로 provider 행을 새 해시로 추가(user_agent 'admin:revision:n' 표시, 관리자 서명 기록에 "수정 n번 반영 문구에 도장"). paperSignatures/latestPerRole 이 역할별 **최신 행**만 종이에 씀.
+- 해시: body_revision 은 canonicalContent 에 안 넣음(기존 해시 불변). 서명 시 expectedHash 가 현재 본문을 그대로 검증. 관리자 제안은 해시 대신 bodyRevision 을 같이 보내 낡은 화면 방지.
+- 이벤트 kind 'revision'(detail {action, seq, by}) — 0007 이 kind check 를 document_events_kind_check_v2 로 교체. 공개 레이트 리밋 revision 30/시간. Discord 는 고객 행동만(요청/동의/거절/취소).
+- 0007 적용 전 배포돼도 안전: repo.revisions() 는 테이블이 없으면 [] (기능만 숨음), 제안 시 "0007 적용" 안내. body_revision 없으면 0 으로 읽음.
+- 화면: 공개 페이지 "문구 수정 요청"(Tiptap RichEditor 를 다이얼로그에서 재사용, 관리자 밖에서도 됨), pending 카드(diff + 버튼), "수정 이력 n건" 타임라인(details 펼치면 diff). 전부 doc-screen-only + revisions.css print 숨김 → PDF/인쇄엔 합의된 본문만. 관리자 = 문서 화면 RevisionsCard(수락(반영)/고쳐서 다시 제안/거절, 내 제안 고치기/취소). 무효·새 버전 만들 때 pending 은 자동 정리(closePendingRevision).
+- diff = lib/documents/diff.ts 순수 함수(LCS 줄 단위 + 바뀐 줄 안 단어 단위, 빈 줄·표 구분선 무시, 서식만 바뀐 줄 표시, 바뀐 곳 주변 + 그 조항 제목만 보여주고 나머지 "같은 줄 n개"). 패키지 추가 없음.
+- 함정: 반영 직후 문서 updated_at 이 바뀌어 관리자 Editor 가 key 로 다시 마운트됨(정상). 고객 제안은 문서 updated_at 을 안 바꿔서 관리자 detail 쿼리는 포커스/60초 뒤 갱신. 하이드레이션 전 클릭은 무시됨(e2e 는 재클릭).
+- 확인: C:\Temp\pluck-docs3 — t7.sql(트리거·RLS 55개, setup.sh <db> 7 로 0001~0007·0007 두 번), t7b.sql(기존 행 md5 적용 전후 동일), diff-test.mts(jiti), e2e7.mjs(51개, 픽스처, 모바일 390 포함), out/ 스크린샷·PDF. 프로덕션 0007 은 `drop trigger`/`drop constraint` 가 있어 SQL Editor 확인 다이얼로그가 뜬다.
 
 ## PDF·인쇄 (함정 많음)
 - 0006: 별첨 `.doc-annex-page`·`.doc-page-break` 는 break-before:page(화면에선 점선 + "페이지 나눔"), 본문 표 `.doc-rtable` 은 break-inside:avoid. 페이지 나눔은 DocumentBody 를 여러 .doc-body 로 쪼개 그 사이 블록 div 에 건다(grid 안 강제 나눔에 기대지 않음).

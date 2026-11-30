@@ -180,9 +180,23 @@ export function pngDataUrl(bytes: Buffer | null) {
   return bytes ? `data:image/png;base64,${bytes.toString("base64")}` : null;
 }
 
+/**
+ * One signature per role for the printed page: the latest row. Since 0007 a contract gets
+ * a fresh provider row (same seal image) for each applied 문구 수정, so the seal shown is
+ * the one recorded for the agreed wording; older rows stay in the audit trail.
+ */
+export function latestPerRole<T extends Pick<DocumentSignatureRow, "role" | "signed_at">>(rows: T[]): T[] {
+  const latest = new Map<string, T>();
+  for (const row of rows) {
+    const prev = latest.get(row.role);
+    if (!prev || prev.signed_at <= row.signed_at) latest.set(row.role, row);
+  }
+  return rows.filter((row) => latest.get(row.role) === row);
+}
+
 export async function paperSignatures(repo: DocRepo, rows: DocumentSignatureRow[]): Promise<PaperSignature[]> {
   return Promise.all(
-    rows.map(async (s) => ({
+    latestPerRole(rows).map(async (s) => ({
       role: s.role,
       signer_name: s.signer_name,
       signer_title: s.signer_title,
@@ -306,6 +320,8 @@ export const RATE_LIMITS = {
   view: { kinds: ["view"] as const, perHour: 120 },
   sign: { kinds: ["sign", "sign_failed"] as const, perHour: 10 },
   pdf: { kinds: ["pdf"] as const, perHour: 30 },
+  /** 0007 문구 수정: proposals and decisions from the public page. */
+  revision: { kinds: ["revision"] as const, perHour: 30 },
 };
 
 export async function isRateLimited(repo: DocRepo, ipHash: string | null, limit: keyof typeof RATE_LIMITS) {

@@ -26,11 +26,22 @@ import {
 import { adminRepo, type DocInsert, type DocRepo } from "@/lib/documents/repo";
 import { normalizeRich } from "@/lib/documents/rich";
 import {
+  closePendingRevision,
+  decideRevision,
+  proposeRevision,
+  revisionError,
+  REVISION_MEMO_MAX,
+  revisionViews,
+  type RevisionView,
+} from "@/lib/documents/revisions";
+import {
   applyProviderSignature,
+  contentHash,
   decodeSignaturePng,
   paperSignatures,
   pngDataUrl,
   providerFromSettings,
+  providerOf,
   publicUrl,
 } from "@/lib/documents/service";
 import { contractTemplate } from "@/lib/documents/template";
@@ -89,14 +100,17 @@ export type DocumentDetail = {
   signatures: PaperSignature[];
   audit: Omit<DocumentSignatureRow, "image_path">[];
   events: DocumentEventRow[];
+  /** 0007 계약서 문구 수정 history (oldest first); [] for quotes. */
+  revisions: RevisionView[];
 };
 
 export async function loadDocumentDetail(id: string): Promise<Ok<DocumentDetail> | Fail> {
   try {
     const { repo } = await context();
-    const [rows, events] = await Promise.all([repo.signatures(id), repo.events(id)]);
+    const [rows, events, revisions] = await Promise.all([repo.signatures(id), repo.events(id), repo.revisions(id)]);
     return {
       ok: true,
+      revisions: revisionViews(revisions),
       signatures: await paperSignatures(repo, rows),
       audit: rows.map((row) => {
         const rest: Partial<DocumentSignatureRow> = { ...row };
@@ -292,6 +306,8 @@ export async function sendDocument(id: string): Promise<Ok<{ doc: DocumentRow; u
 export async function voidDocument(id: string): Promise<Ok<{ doc: DocumentRow }> | Fail> {
   try {
     const { repo } = await context();
+    const current = await repo.get(id);
+    if (current) await closePendingRevision(repo, current, "문서를 무효 처리했어요.");
     const doc = await repo.update(
       id,
       { status: "void", voided_at: new Date().toISOString() },
@@ -322,6 +338,7 @@ export async function newVersion(id: string): Promise<Ok<{ doc: DocumentRow }> |
       supersedes_id: old.id,
     });
     if (old.status !== "void") {
+      await closePendingRevision(repo, old, "새 버전을 만들었어요.");
       await repo.update(old.id, { status: "void", voided_at: new Date().toISOString(), superseded_by: doc.id });
     } else {
       await repo.update(old.id, { superseded_by: doc.id });
@@ -433,6 +450,87 @@ export async function deleteDraft(id: string): Promise<Ok<object> | Fail> {
     return { ok: true };
   } catch (error) {
     return failure(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 계약서 문구 수정 (0007): the owner proposes, or answers the client's proposal.
+// ---------------------------------------------------------------------------
+
+const revisionSchema = z.object({
+  body: z.string().max(120_000, "본문이 너무 길어요."),
+  memo: z.string().trim().max(REVISION_MEMO_MAX, `메모는 ${REVISION_MEMO_MAX}자까지 쓸 수 있어요.`).default(""),
+  /** body_revision the owner was looking at (stale-page guard, like the client's expectedHash). */
+  bodyRevision: z.number().int().min(0),
+  replaces: z.string().uuid().nullable().optional(),
+});
+
+export type RevisionInput = z.input<typeof revisionSchema>;
+
+function revisionFailure(error: unknown): Fail {
+  const message = revisionError(error);
+  return message ? { ok: false, error: message } : failure(error);
+}
+
+export async function proposeDocumentRevision(id: string, raw: RevisionInput): Promise<Ok<object> | Fail> {
+  try {
+    const { repo } = await context();
+    const input = revisionSchema.parse(raw);
+    const doc = await repo.get(id);
+    if (!doc) return { ok: false, error: "문서를 찾지 못했어요." };
+    if (doc.body_revision !== input.bodyRevision) {
+      return { ok: false, error: "그사이 계약서 문구가 바뀌었어요. 새로고침해서 최신 내용을 확인해 주세요." };
+    }
+    const provider = providerOf(doc, await repo.settings());
+    const result = await proposeRevision(repo, doc, {
+      author: "provider",
+      authorName: provider.company_name,
+      body: input.body,
+      memo: input.memo,
+      expectedHash: contentHash(doc, provider),
+      provider,
+      replaces: input.replaces ?? null,
+    });
+    if (!result.ok) return result;
+    await repo.addEvent({
+      document_id: id,
+      kind: "revision",
+      detail: { action: "propose", seq: result.revision.seq, by: "provider" },
+    });
+    return { ok: true };
+  } catch (error) {
+    return revisionFailure(error);
+  }
+}
+
+export async function decideDocumentRevision(
+  id: string,
+  revisionId: string,
+  decision: "accept" | "reject" | "withdraw",
+  memo = "",
+): Promise<Ok<object> | Fail> {
+  try {
+    const { repo } = await context();
+    const doc = await repo.get(id);
+    if (!doc) return { ok: false, error: "문서를 찾지 못했어요." };
+    const parsed = z
+      .object({
+        revisionId: z.string().uuid(),
+        decision: z.enum(["accept", "reject", "withdraw"]),
+        memo: z.string().trim().max(REVISION_MEMO_MAX, `메모는 ${REVISION_MEMO_MAX}자까지 쓸 수 있어요.`),
+      })
+      .parse({ revisionId, decision, memo });
+    const provider = providerOf(doc, await repo.settings());
+    const result = await decideRevision(repo, doc, { ...parsed, by: "provider", provider });
+    if (!result.ok) return result;
+    await repo.addEvent({
+      document_id: id,
+      kind: "revision",
+      detail: { action: parsed.decision, seq: result.revision.seq, by: "provider" },
+    });
+    return { ok: true };
+  } catch (error) {
+    return revisionFailure(error);
   }
 }
 

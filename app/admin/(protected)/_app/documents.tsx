@@ -7,6 +7,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Plus, Trash2 } from "l
 import { DocumentPaper, type PaperDoc } from "@/components/documents/paper";
 import { QrSvg } from "@/components/documents/qr";
 import { RichEditor } from "@/components/documents/rich-editor";
+import { RevisionDiff, RevisionHistory, type RevisionItem } from "@/components/documents/revisions";
 import { SignaturePad, type SignaturePadHandle } from "@/components/documents/signature-pad";
 import {
   addDays,
@@ -60,11 +61,13 @@ import {
 } from "@/lib/supabase/types";
 import {
   contractFromQuote,
+  decideDocumentRevision,
   deleteDraft,
   duplicateDocument,
   loadDocumentDetail,
   loadDocuments,
   newVersion,
+  proposeDocumentRevision,
   saveDraft,
   saveSeal,
   saveSettings,
@@ -1319,6 +1322,9 @@ function Editor({
           </form>
         ) : (
           <div className="adm-stack-lg">
+            {doc!.kind === "contract" && (
+              <RevisionsCard doc={doc!} revisions={detail.data?.revisions ?? []} loading={detail.isPending} />
+            )}
             <DocumentInfo doc={doc!} url={url} detail={detail.data} />
           </div>
         )}
@@ -1677,7 +1683,7 @@ function DocumentInfo({
 }: {
   doc: DocumentRow;
   url: string | null;
-  detail?: { audit: { role: string; signer_name: string; signer_title: string; signed_at: string; ip: string | null; user_agent: string | null; content_hash: string }[]; events: { id: string; created_at: string; kind: string; detail: unknown }[] };
+  detail?: { audit: { id: string; role: string; signer_name: string; signer_title: string; signed_at: string; ip: string | null; user_agent: string | null; content_hash: string }[]; events: { id: string; created_at: string; kind: string; detail: unknown }[] };
 }) {
   const eventLabels: Record<string, string> = {
     view: "열람",
@@ -1688,6 +1694,21 @@ function DocumentInfo({
     sent: "발송",
     void: "무효 처리",
     version: "새 버전",
+    revision: "문구 수정",
+  };
+  const revisionLabels: Record<string, string> = {
+    propose: "문구 수정 제안",
+    accept: "문구 수정 동의(반영)",
+    reject: "문구 수정 거절",
+    withdraw: "문구 수정 취소",
+  };
+  const eventLabel = (e: { kind: string; detail: unknown }) => {
+    const d = (e.detail ?? {}) as { reason?: string; action?: string; by?: string; seq?: number };
+    if (e.kind === "sign_failed" && d.reason === "passcode") return eventLabels.passcode;
+    if (e.kind === "revision" && d.action) {
+      return `${d.by === "client" ? "고객" : "플럭"} ${revisionLabels[d.action] ?? eventLabels.revision}${d.seq ? ` (${d.seq}번)` : ""}`;
+    }
+    return eventLabels[e.kind] ?? e.kind;
   };
   return (
     <>
@@ -1753,13 +1774,16 @@ function DocumentInfo({
         {detail?.audit.length ? (
           <ul className="adm-doc-audit">
             {detail.audit.map((s) => (
-              <li key={s.role}>
+              <li key={s.id}>
                 <strong>{s.role === "client" ? "고객" : "공급자"}</strong> {s.signer_title} {s.signer_name}
+                {s.user_agent?.startsWith("admin:revision:") && (
+                  <span className="adm-muted">수정 {s.user_agent.slice("admin:revision:".length)}번 반영 문구에 도장</span>
+                )}
                 <span className="adm-muted">
                   {fmtDateTime(s.signed_at)}
                   {s.ip ? ` · IP ${s.ip}` : ""}
                 </span>
-                {s.user_agent && s.user_agent !== "admin" && <span className="adm-muted adm-break">{s.user_agent}</span>}
+                {s.user_agent && !s.user_agent.startsWith("admin") && <span className="adm-muted adm-break">{s.user_agent}</span>}
                 <code className="adm-break">sha256 {s.content_hash}</code>
               </li>
             ))}
@@ -1780,11 +1804,7 @@ function DocumentInfo({
             {detail.events.slice(0, 40).map((e) => (
               <li key={e.id}>
                 <time dateTime={e.created_at}>{fmtDateTime(e.created_at)}</time>
-                <span>
-                  {(e.kind === "sign_failed" && (e.detail as { reason?: string } | null)?.reason === "passcode"
-                    ? eventLabels.passcode
-                    : eventLabels[e.kind]) ?? e.kind}
-                </span>
+                <span>{eventLabel(e)}</span>
                 <span className="adm-muted" />
               </li>
             ))}
@@ -1794,6 +1814,193 @@ function DocumentInfo({
         )}
       </section>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 계약서 문구 수정 (0007): client proposals to answer, owner proposals, history
+// ---------------------------------------------------------------------------
+
+function RevisionsCard({ doc, revisions, loading }: { doc: DocumentRow; revisions: RevisionItem[]; loading: boolean }) {
+  const qc = useQueryClient();
+  const { toast } = useAdmin();
+  const [busy, startBusy] = useTransition();
+  const [editing, setEditing] = useState<{ body: string; replaces: string | null } | null>(null);
+  const [memo, setMemo] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectMemo, setRejectMemo] = useState("");
+  const pending = revisions.find((r) => r.status === "pending") ?? null;
+  const revisable = doc.status === "sent" || doc.status === "viewed";
+  const names = { client: doc.recipient_company || doc.recipient_name || "고객", provider: "플럭" };
+
+  const run = (fn: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) =>
+    startBusy(async () => {
+      const r = await fn();
+      if (!r.ok) {
+        toast(r.error, "error");
+        return;
+      }
+      setEditing(null);
+      setRejecting(false);
+      setMemo("");
+      setRejectMemo("");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: DOCS_KEY }),
+        qc.invalidateQueries({ queryKey: ["document-detail", doc.id] }),
+      ]);
+      toast(done);
+    });
+
+  const startEdit = (body: string, replaces: string | null) => {
+    setMemo("");
+    setRejecting(false);
+    setEditing({ body, replaces });
+  };
+
+  if (!revisable && !revisions.length) return null;
+
+  return (
+    <section className={`adm-card adm-doc-rev${pending ? " is-pending" : ""}`} aria-label="문구 수정" data-testid="admin-revisions">
+      <h2 className="adm-card-title">
+        {pending
+          ? pending.author === "client"
+            ? `고객 수정 요청 (${pending.seq}번)`
+            : `보낸 수정 제안 (${pending.seq}번) · 고객 확인 대기`
+          : `문구 수정${revisions.length ? ` · 이력 ${revisions.length}건` : ""}`}
+      </h2>
+
+      {pending && !editing && (
+        <>
+          <p className="adm-muted">
+            {pending.author === "client"
+              ? `${pending.author_name || names.client}님이 ${fmtDateTime(pending.created_at)}에 보냈어요. 수락하면 바로 계약서에 반영되고, 처리 전에는 고객이 서명할 수 없어요.`
+              : `${fmtDateTime(pending.created_at)}에 보냈어요. 고객이 동의하면 반영돼요.`}
+          </p>
+          {pending.memo && <p className="adm-doc-rev-memo">“{pending.memo}”</p>}
+          <RevisionDiff before={pending.body_before} after={pending.body_after} />
+          {pending.author === "client" ? (
+            rejecting ? (
+              <div className="adm-stack">
+                <label className="adm-label">
+                  거절 이유 (고객에게 보여요)
+                  <textarea className="adm-input" rows={3} maxLength={1000} value={rejectMemo} onChange={(e) => setRejectMemo(e.target.value)} />
+                </label>
+                <div className="adm-doc-rev-actions">
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn-primary"
+                    disabled={busy}
+                    onClick={() => run(() => decideDocumentRevision(doc.id, pending.id, "reject", rejectMemo), "거절했어요.")}
+                  >
+                    거절 보내기
+                  </button>
+                  <button type="button" className="adm-btn" disabled={busy} onClick={() => setRejecting(false)}>
+                    돌아가기
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="adm-doc-rev-actions">
+                <button
+                  type="button"
+                  className="adm-btn adm-btn-primary"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!window.confirm("이 문구로 계약서를 바꿀까요? 고객 화면에도 바로 반영돼요.")) return;
+                    run(() => decideDocumentRevision(doc.id, pending.id, "accept"), "수정 요청을 계약서에 반영했어요.");
+                  }}
+                >
+                  수락(반영)
+                </button>
+                <button type="button" className="adm-btn" disabled={busy} onClick={() => startEdit(pending.body_after, pending.id)}>
+                  고쳐서 다시 제안
+                </button>
+                <button type="button" className="adm-btn" disabled={busy} onClick={() => setRejecting(true)}>
+                  거절
+                </button>
+              </div>
+            )
+          ) : (
+            <div className="adm-doc-rev-actions">
+              <button type="button" className="adm-btn" disabled={busy} onClick={() => startEdit(pending.body_after, pending.id)}>
+                제안 고치기
+              </button>
+              <button
+                type="button"
+                className="adm-btn"
+                disabled={busy}
+                onClick={() => {
+                  if (!window.confirm("보낸 수정 제안을 취소할까요?")) return;
+                  run(() => decideDocumentRevision(doc.id, pending.id, "withdraw"), "수정 제안을 취소했어요.");
+                }}
+              >
+                제안 취소
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {!pending && !editing && revisable && (
+        <div className="adm-doc-rev-actions">
+          <button type="button" className="adm-btn" disabled={busy || loading} onClick={() => startEdit(doc.body, null)}>
+            문구 수정 제안
+          </button>
+          <span className="adm-muted">
+            서명 전까지 본문 조항만 고칠 수 있어요. 금액·품목·별첨은 &lsquo;새 버전 만들기&rsquo;로 바꿔 주세요.
+          </span>
+        </div>
+      )}
+
+      {editing && (
+        <div className="adm-stack">
+          <RichEditor
+            value={editing.body}
+            onChange={(v) => setEditing((e) => (e ? { ...e, body: v } : e))}
+            label="계약서 본문 수정 제안"
+            minHeight={360}
+            testId="admin-revision-body"
+          />
+          <label className="adm-label">
+            메모 (고객에게 보여요)
+            <textarea className="adm-input" rows={3} maxLength={1000} value={memo} onChange={(e) => setMemo(e.target.value)} />
+          </label>
+          <div className="adm-doc-rev-actions">
+            <button
+              type="button"
+              className="adm-btn adm-btn-primary"
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () =>
+                    proposeDocumentRevision(doc.id, {
+                      body: editing.body,
+                      memo,
+                      bodyRevision: doc.body_revision,
+                      replaces: editing.replaces,
+                    }),
+                  "수정 제안을 보냈어요. 고객이 동의하면 반영돼요.",
+                )
+              }
+            >
+              수정 제안 보내기
+            </button>
+            <button type="button" className="adm-btn" disabled={busy} onClick={() => setEditing(null)}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
+
+      {revisions.length > 0 && (
+        <div className="adm-stack">
+          <p className="adm-muted">
+            {doc.body_revision > 0 ? `지금 본문 = 수정 ${doc.body_revision}번 반영본. ` : ""}항목을 누르면 바뀐 곳이 보여요. PDF에는 합의된 본문만 들어가요.
+          </p>
+          <RevisionHistory revisions={revisions} names={names} />
+        </div>
+      )}
+    </section>
   );
 }
 

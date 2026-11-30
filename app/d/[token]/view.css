@@ -480,6 +480,108 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 계약서 문구 수정 (0007): pending proposal card, history, editor dialog */
+.docv-rev,
+.docv-rev-log {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+
+.docv-rev {
+  border-color: #e9c46a;
+  background: #fffdf6;
+}
+
+.docv-rev-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.docv-rev-lead {
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.docv-rev-memo {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sage);
+  font-size: 14.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.docv-rev-block {
+  font-size: 13.5px;
+  color: #7a5300;
+}
+
+.docv-rev-answer {
+  display: grid;
+  gap: 10px;
+}
+
+.docv-rev-reject {
+  display: grid;
+  gap: 10px;
+}
+
+.docv-dialog-wide {
+  width: min(860px, calc(100vw - 24px));
+}
+
+.docv-rev-help {
+  font-size: 13.5px;
+}
+
+.docv-rev-editor .rich-editor {
+  border-radius: 12px;
+}
+
+.docv-rev-editor .rich-surface {
+  max-height: 52dvh;
+  overflow-y: auto;
+}
+
+.docv-field textarea {
+  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.5;
+  background: #fff;
+  color: var(--ink);
+  resize: vertical;
+}
+
+.docv-field textarea:focus {
+  outline: none;
+  border-color: #3558e8;
+}
+
+@media (max-width: 640px) {
+  .docv-rev,
+  .docv-rev-log {
+    margin: 0 16px;
+    padding: 16px;
+  }
+
+  .docv-rev .docv-sign-actions > * {
+    flex: 1 1 auto;
+  }
+
+  .docv-dialog-wide {
+    width: 100vw;
+  }
+}
+
 @media (max-width: 640px) {
   .docv-options {
     padding: 0 16px;

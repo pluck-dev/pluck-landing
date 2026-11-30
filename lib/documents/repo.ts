@@ -10,11 +10,14 @@ import type {
   Database,
   DocumentEventKind,
   DocumentEventRow,
+  DocumentRevisionRow,
   DocumentRow,
   DocumentSettingsRow,
   DocumentSignatureRow,
   DocumentStatus,
   Json,
+  RevisionParty,
+  RevisionStatus,
 } from "@/lib/supabase/types";
 import { DEFAULT_PROVIDER } from "./format";
 
@@ -40,6 +43,17 @@ export type EventInsert = {
   detail?: Json;
 };
 
+export type RevisionInsert = Pick<
+  DocumentRevisionRow,
+  "document_id" | "author" | "author_name" | "body_before" | "body_after" | "memo" | "ip_hash" | "user_agent"
+>;
+/** A decision other than accept (accept goes through acceptRevision, which also applies it). */
+export type RevisionDecision = {
+  status: Exclude<RevisionStatus, "pending" | "accepted">;
+  decided_by: RevisionParty;
+  decision_memo: string;
+};
+
 /** Narrows countEvents: one document, and/or events whose detail.reason matches. */
 export type EventFilter = { documentId?: string; reason?: string };
 
@@ -61,6 +75,17 @@ export interface DocRepo {
   events(documentId: string): Promise<DocumentEventRow[]>;
   putFile(filePath: string, bytes: Buffer): Promise<void>;
   getFile(filePath: string): Promise<Buffer | null>;
+  /** 0007 문구 수정 history, oldest first. [] when the table doesn't exist yet. */
+  revisions(documentId: string): Promise<DocumentRevisionRow[]>;
+  /** New pending proposal. Fails if one is pending, the body moved on, or the contract can't be revised. */
+  addRevision(row: RevisionInsert): Promise<DocumentRevisionRow>;
+  /** Reject / withdraw / supersede a pending revision; null when it was no longer pending. */
+  decideRevision(id: string, decision: RevisionDecision): Promise<DocumentRevisionRow | null>;
+  /**
+   * Accept a pending revision and apply its body (body_revision + 1) in one transaction;
+   * with contentHash, also adds a provider seal row for the new content. Returns the new body_revision.
+   */
+  acceptRevision(id: string, decidedBy: RevisionParty, memo: string, contentHash: string | null): Promise<number>;
 }
 
 const DEFAULT_SETTINGS: DocumentSettingsRow = {
@@ -86,12 +111,21 @@ function normalize(row: DocumentRow): DocumentRow {
     annexes: Array.isArray(row.annexes) ? row.annexes : [],
     quote_options: Array.isArray(row.quote_options) ? row.quote_options : null,
     selected_option: row.selected_option ?? null,
+    // 0007 column: absent before the migration → as sent.
+    body_revision: Number(row.body_revision ?? 0),
   };
 }
 
 // ---------------------------------------------------------------------------
 // Supabase
 // ---------------------------------------------------------------------------
+
+/** 0007 not applied yet: table / RPC unknown to Postgres or to PostgREST's schema cache. */
+function missingRevisionSchema(error: { message: string; code?: string } | null) {
+  if (!error) return false;
+  if (["42P01", "42883", "PGRST202", "PGRST205"].includes(error.code ?? "")) return true;
+  return /could not find the (table|function)/i.test(error.message);
+}
 
 type Client = SupabaseClient<Database>;
 
@@ -234,6 +268,61 @@ class SupabaseRepo implements DocRepo {
     if (error || !data) return null;
     return Buffer.from(await data.arrayBuffer());
   }
+
+  private revisionFail(what: string, error: { message: string; code?: string } | null): never {
+    if (missingRevisionSchema(error)) {
+      throw new Error("문구 수정 기능은 supabase/migrations/0007_document_revisions.sql 을 적용해야 쓸 수 있어요.");
+    }
+    throw new Error(`${what}: ${error?.message ?? "unknown error"}`);
+  }
+
+  async revisions(documentId: string) {
+    const { data, error } = await this.db
+      .from("document_revisions")
+      .select("*")
+      .eq("document_id", documentId)
+      .order("seq");
+    if (error) {
+      // Before 0007 is applied the page must keep working exactly as before.
+      if (missingRevisionSchema(error)) return [];
+      this.revisionFail("수정 기록", error);
+    }
+    return data ?? [];
+  }
+
+  async addRevision(row: RevisionInsert) {
+    // seq is assigned by the insert trigger (the 1 here only satisfies the NOT NULL type).
+    const { data, error } = await this.db
+      .from("document_revisions")
+      .insert({ ...row, seq: 1 })
+      .select("*")
+      .single();
+    if (error) this.revisionFail("수정 제안 저장", error);
+    return data;
+  }
+
+  async decideRevision(id: string, decision: RevisionDecision) {
+    const { data, error } = await this.db
+      .from("document_revisions")
+      .update(decision)
+      .eq("id", id)
+      .eq("status", "pending")
+      .select("*")
+      .maybeSingle();
+    if (error) this.revisionFail("수정 제안 처리", error);
+    return data ?? null;
+  }
+
+  async acceptRevision(id: string, decidedBy: RevisionParty, memo: string, contentHash: string | null) {
+    const { data, error } = await this.db.rpc("document_revision_accept", {
+      p_revision: id,
+      p_decided_by: decidedBy,
+      p_decision_memo: memo,
+      p_content_hash: contentHash,
+    });
+    if (error) this.revisionFail("수정 반영", error);
+    return Number(data);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -245,6 +334,7 @@ type FixtureData = {
   settings: DocumentSettingsRow;
   signatures: DocumentSignatureRow[];
   events: DocumentEventRow[];
+  revisions?: DocumentRevisionRow[];
   counters: Record<string, number>;
   files: Record<string, string>;
 };
@@ -331,6 +421,7 @@ class FixtureRepo implements DocRepo {
       notes: "",
       payment_terms: "",
       body: "",
+      body_revision: 0,
       options: {},
       annexes: [],
       quote_options: null,
@@ -372,6 +463,18 @@ class FixtureRepo implements DocRepo {
     ) {
       throw new Error(`문서 저장: document ${old.number} selected option is frozen`);
     }
+    // 0007: a sent contract's body only changes through acceptRevision (never here), and
+    // signing waits until no revision is pending.
+    if ((next.body_revision ?? 0) !== (old.body_revision ?? 0)) {
+      throw new Error(`문서 저장: document ${old.number} body_revision only moves with an accepted revision`);
+    }
+    if (
+      next.status === "signed" &&
+      old.status !== "signed" &&
+      (d.revisions ?? []).some((r) => r.document_id === id && r.status === "pending")
+    ) {
+      throw new Error(`문서 저장: document ${old.number} has a pending revision; it cannot be signed yet`);
+    }
     if (old.status === "void" && next.status !== "void") throw new Error(`문서 저장: document ${old.number} is void`);
     if (old.status === "signed" && !["signed", "void"].includes(next.status)) {
       throw new Error(`문서 저장: document ${old.number} is signed`);
@@ -409,7 +512,8 @@ class FixtureRepo implements DocRepo {
 
   async addSignature(row: Omit<DocumentSignatureRow, "id" | "created_at">) {
     const d = await this.read();
-    if (d.signatures.some((s) => s.document_id === row.document_id && s.role === row.role)) {
+    // 0007: one client signature per document; provider rows repeat per applied revision.
+    if (row.role === "client" && d.signatures.some((s) => s.document_id === row.document_id && s.role === "client")) {
       throw new Error("서명 저장: duplicate key value violates unique constraint");
     }
     const sig = { ...row, id: randomUUID(), created_at: new Date().toISOString() };
@@ -457,6 +561,101 @@ class FixtureRepo implements DocRepo {
   async getFile(filePath: string) {
     const b64 = (await this.read()).files[filePath];
     return b64 ? Buffer.from(b64, "base64") : null;
+  }
+
+  // Mirrors the 0007 triggers and document_revision_accept().
+
+  private revisable(d: FixtureData, documentId: string) {
+    const doc = d.documents.find((x) => x.id === documentId);
+    if (!doc) throw new Error("수정 제안 저장: document not found");
+    if (doc.kind !== "contract" || !["sent", "viewed"].includes(doc.status)) {
+      throw new Error(`수정 제안 저장: document ${doc.number} is ${doc.status}, its wording can no longer be revised`);
+    }
+    return doc;
+  }
+
+  async revisions(documentId: string) {
+    return ((await this.read()).revisions ?? [])
+      .filter((r) => r.document_id === documentId)
+      .sort((a, b) => a.seq - b.seq);
+  }
+
+  async addRevision(row: RevisionInsert) {
+    const d = await this.read();
+    const doc = this.revisable(d, row.document_id);
+    if (row.body_before !== doc.body) throw new Error(`수정 제안 저장: revision of ${doc.number} is based on an outdated body`);
+    const list = (d.revisions ??= []);
+    const mine = list.filter((r) => r.document_id === row.document_id);
+    if (mine.some((r) => r.status === "pending")) {
+      throw new Error('수정 제안 저장: duplicate key value violates unique constraint "document_revisions_one_pending"');
+    }
+    const rev: DocumentRevisionRow = {
+      ...row,
+      id: randomUUID(),
+      created_at: new Date().toISOString(),
+      seq: mine.reduce((m, r) => Math.max(m, r.seq), 0) + 1,
+      status: "pending",
+      decided_by: null,
+      decided_at: null,
+      decision_memo: "",
+    };
+    list.push(rev);
+    await this.write(d);
+    return rev;
+  }
+
+  private decide(rev: DocumentRevisionRow, status: Exclude<RevisionStatus, "pending">, by: RevisionParty, memo: string) {
+    if ((status === "accepted" || status === "rejected") && by === rev.author) {
+      throw new Error(`수정 제안 처리: revision ${rev.seq} cannot be ${status} by its author`);
+    }
+    if (status === "withdrawn" && by !== rev.author) {
+      throw new Error(`수정 제안 처리: only the author withdraws revision ${rev.seq}`);
+    }
+    rev.status = status;
+    rev.decided_by = by;
+    rev.decided_at = new Date().toISOString();
+    rev.decision_memo = memo;
+  }
+
+  async decideRevision(id: string, decision: RevisionDecision) {
+    const d = await this.read();
+    const rev = (d.revisions ?? []).find((r) => r.id === id);
+    if (!rev || rev.status !== "pending") return null;
+    this.decide(rev, decision.status, decision.decided_by, decision.decision_memo);
+    await this.write(d);
+    return rev;
+  }
+
+  async acceptRevision(id: string, decidedBy: RevisionParty, memo: string, contentHash: string | null) {
+    const d = await this.read();
+    const rev = (d.revisions ?? []).find((r) => r.id === id);
+    if (!rev || rev.status !== "pending") throw new Error("수정 반영: revision is no longer pending");
+    const doc = this.revisable(d, rev.document_id);
+    if (doc.body !== rev.body_before) throw new Error(`수정 반영: revision of ${doc.number} is based on an outdated body`);
+    this.decide(rev, "accepted", decidedBy, memo);
+    const now = new Date().toISOString();
+    doc.body = rev.body_after;
+    doc.body_revision = (doc.body_revision ?? 0) + 1;
+    doc.updated_at = now;
+    if (contentHash) {
+      const seal = d.signatures
+        .filter((s) => s.document_id === doc.id && s.role === "provider")
+        .sort((a, b) => a.signed_at.localeCompare(b.signed_at))
+        .at(-1);
+      if (seal) {
+        d.signatures.push({
+          ...seal,
+          id: randomUUID(),
+          created_at: now,
+          signed_at: now,
+          ip: null,
+          user_agent: `admin:revision:${doc.body_revision}`,
+          content_hash: contentHash,
+        });
+      }
+    }
+    await this.write(d);
+    return doc.body_revision;
   }
 }
 
