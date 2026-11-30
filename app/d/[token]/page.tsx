@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { after, connection } from "next/server";
 import { DocumentPaper } from "@/components/documents/paper";
-import { isExpired, kindLabels, longDate, statusLabel } from "@/lib/documents/format";
+import { documentPasscode, isExpired, kindLabels, longDate, statusLabel } from "@/lib/documents/format";
 import { publicRepo } from "@/lib/documents/repo";
 import {
   clientIp,
   contentHash,
+  GATE_COOKIE,
   hashIp,
   isRateLimited,
   notifyDocument,
@@ -14,8 +15,10 @@ import {
   pngDataUrl,
   providerOf,
   publicUrl,
+  verifyGateCookie,
   verifyRenderTicket,
 } from "@/lib/documents/service";
+import { DocumentGate } from "./gate";
 import { PrintButton, SignFlow, SignTrigger } from "./sign-flow";
 import "./view.css";
 
@@ -36,6 +39,8 @@ type Props = {
  * Public document page. No login: the 192-bit token in the URL is the only key.
  * Drafts and unknown tokens get the same "not found" notice (no enumeration).
  * ?render=<ticket> is the server PDF renderer (print view, no view counting).
+ * Everyone else first passes the 열람 비밀번호 gate (보낸 날짜 YYYYMMDD → cookie); until
+ * then the response holds nothing from the document, and no view is counted or alerted.
  */
 export default async function DocumentPage({ params, searchParams }: Props) {
   await connection();
@@ -51,6 +56,11 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   const doc = await repo.byToken(token).catch(() => null);
   if (!doc || (doc.status === "draft" && !rendering)) {
     return <Notice title="문서를 찾을 수 없어요" body="주소가 정확한지, 또는 아직 발송 전인 문서인지 확인해 주세요." />;
+  }
+
+  if (!rendering) {
+    const gate = (await cookies()).get(GATE_COOKIE)?.value;
+    if (!verifyGateCookie(token, documentPasscode(doc), gate)) return <DocumentGate token={token} />;
   }
 
   const requestHeaders = await headers();

@@ -33,10 +33,18 @@ export function contractTemplate(input: ContractTemplateInput) {
       ? `${longDate(input.termStart)}부터 ${longDate(input.termEnd)}까지`
       : "별도로 합의한 일정에 따른다";
 
+  const amountLine = `1. 계약 금액은 ${koreanAmount(input.total)}(${formatWon(input.total)}, 부가가치세 포함)으로 한다.`;
   const payment =
-    deposit > 0 && balance > 0
+    deposit >= 100
       ? [
-          `1. 계약 금액은 ${koreanAmount(input.total)}(${formatWon(input.total)}, 부가가치세 포함)으로 한다.`,
+          // 선금 100% (오너 규칙: 공급가 500만원 미만): no 잔금 sentence at all.
+          amountLine,
+          `2. "갑"은 계약 금액 전액(100%)인 ${formatWon(input.total)}을 선금으로 계약 체결일로부터 7일 이내에 지급한다.`,
+          "3. 대금은 \"을\"이 지정한 계좌로 지급하며, \"을\"은 대금 수령 시 세금계산서를 발행한다.",
+        ]
+      : deposit > 0
+      ? [
+          amountLine,
           `2. 선금: 계약 금액의 ${deposit}%인 ${formatWon(depositAmount)}을 계약 체결일로부터 7일 이내에 지급한다.`,
           `3. 잔금: 계약 금액의 ${balance}%인 ${formatWon(balanceAmount)}을 제6조의 검수 완료일로부터 7일 이내에 지급한다.`,
           "4. 대금은 \"을\"이 지정한 계좌로 지급하며, \"을\"은 대금 수령 시 세금계산서를 발행한다.",
@@ -88,7 +96,9 @@ export function contractTemplate(input: ContractTemplateInput) {
     ``,
     `## 제10조 (계약 해지)`,
     `1. 일방이 이 계약을 위반하고 상대방의 서면 시정 요구를 받은 뒤 14일 이내에 시정하지 않으면 상대방은 계약을 해지할 수 있다.`,
-    `2. 계약이 중도에 해지되는 경우 "갑"은 해지 시점까지 "을"이 수행한 업무에 해당하는 대금을 정산하여 지급하고, "을"은 그때까지의 결과물을 "갑"에게 인도한다.`,
+    deposit >= 100
+      ? `2. 계약이 중도에 해지되는 경우 양 당사자는 해지 시점까지 "을"이 수행한 업무에 해당하는 대금을 기준으로 이미 지급된 대금을 정산하고, "을"은 그때까지의 결과물을 "갑"에게 인도한다.`
+      : `2. 계약이 중도에 해지되는 경우 "갑"은 해지 시점까지 "을"이 수행한 업무에 해당하는 대금을 정산하여 지급하고, "을"은 그때까지의 결과물을 "갑"에게 인도한다.`,
     ``,
     `## 제11조 (손해배상)`,
     `일방이 고의 또는 과실로 이 계약을 위반하여 상대방에게 손해를 입힌 경우 그 손해를 배상한다. 다만 배상액은 특별한 사정이 없는 한 계약 금액을 넘지 않는다.`,

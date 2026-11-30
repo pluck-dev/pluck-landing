@@ -448,7 +448,7 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - probe.mjs <url> motion|reduce <prefix> (10개 연출 순회), desk.mjs(1440 휠·클릭·mousedown), sign.mjs(서명 이벤트 타임라인), replay.mjs(재방문 봉투·reduce 영상 탭), rec.mjs(터치 점 표시 녹화 → ffmpeg mp4). 결과·진단: discord-codex-bridge data/outputs/1526768620972019765/2026-11-13T07-18-57-411Z/diagnosis.md.
 - 확인 못 함: 실제 삼성 설정·진동·소리 체감, 삼성 인터넷·카카오 인앱·iOS 의 pan-down/길게 누르기 차이, 실제 서버 성공 후 봉투.
 
-# 견적서·계약서(documents): 0005 마이그레이션, /d/[token] 공개 서명, 서버 PDF(@sparticuz/chromium), 픽스처 e2e
+# 견적서·계약서(documents): 0005 마이그레이션, /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 서버 PDF(@sparticuz/chromium), 픽스처 e2e
 
 ## 구조와 WHY (2026-11-30, 오너: "견적서·계약서 작성, QR 열람, 서명, 프린트")
 - 테이블: documents / document_signatures(감사 기록, admin 은 select·insert 만) / document_events(열람·서명·PDF 기록 = 레이트 리밋 기준) / document_settings(1행: 공급자 정보·도장 경로·기본 선금%/하자보수/법원) / document_counters. 기존 테이블은 안 건드림 → activity_log.entity 에 'document' 를 추가하지 않고 document_events 로 따로 기록.
@@ -457,6 +457,21 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - 공개 /d/[token]: 토큰 192비트(DB default, base64url 32자). anon 정책 없음 → 서버가 토큰 검증 후 service role(lib/documents/repo.ts publicRepo). draft·없는 토큰은 같은 "찾을 수 없어요"(열거 방지). noindex 메타 + X-Robots-Tag + Referrer-Policy no-referrer(next.config headers), robots disallow /d/, **Analytics·SourceTracker 에서 /d/ 제외**(토큰이 Meta/GA 로 새지 않게).
 - 서명: expectedHash(페이지 렌더 때 계산한 sha256) 를 같이 보내 서버가 재계산 비교 → 내용이 바뀌었으면 거부. PNG 매직/IHDR/크기·300KB 검사, Storage document-files/signatures/<id>/client-*.png, 조건부 update(status in sent,viewed). 첫 열람·서명 시 Discord(DISCORD_WEBHOOK_URL, 문의와 같은 채널). 열람 기록은 after().
 - 공급자 도장은 설정에 1회 등록 → **발송 시 문서별로 복사**(provider-*.png) + provider 서명 행. 설정을 바꿔도 보낸 문서는 그대로(documents.provider 스냅샷).
+
+## 열람 비밀번호 gate (2026-11-30, 오너: "비밀번호로 날짜를 입력하게, 20261130처럼")
+- 비밀번호 = **sent_at 의 KST 날짜 YYYYMMDD** (미발송이면 issue_date). 저장하는 비밀이 아니라 규칙(format.ts documentPasscode) → 오너가 "보낸 날짜 8자리예요"라고 말할 수 있게. 발송 버튼을 누른 날이 기준이라, 다음 날 전달하면 받은 날짜가 아니라 **보낸 날짜**를 알려줘야 함.
+- **보안 한계(중요)**: 날짜 코드는 그 자체로 약하다(추측 범위가 좁음). 보호는 192비트 토큰과 **합쳐서** 생긴다. 주로 막는 것은 링크가 전달·유출됐을 때 다른 사람이 여는 경우. 그래서 레이트 리밋이 핵심: 문서+IP 당 오답 5회/10분 → "잠시 후 다시 시도"(정답도 거부).
+- 오답 기록 = document_events kind **'sign_failed' + detail.reason='passcode'**. 0005 의 kind check 를 안 바꾸려고(새 kind 없음). 그래서 서명 레이트 리밋(isRateLimited 'sign')은 passcode 실패를 빼고 센다. 관리자 기록엔 "비밀번호 오류"로 표시.
+- 통과하면 httpOnly·Secure·SameSite=Lax 쿠키 pluck_doc_gate, **path=/d/<token>**(토큰별, /pdf·서버 액션 포함), 값 = exp.HMAC(token+code+exp, 렌더 시크릿), 30일. 다른 문서 링크엔 안 통함.
+- 게이트는 page·/pdf 라우트·signDocument 액션 셋 다 검사. 게이트 HTML 에는 문서 데이터가 없음(메타 title 은 고정 "문서 확인"). 열람 집계·첫 열람 Discord 알림은 게이트 **통과 후** 렌더에서만 → 게이트만 본 방문은 view 0.
+- 서버 PDF 는 쿠키가 아니라 기존 ?render 티켓으로 Chromium 이 연다(/pdf 라우트가 쿠키 확인 후 티켓 발급). 쿠키 없이 /pdf → 303 /d/<token>. 관리자 미리보기·/api/documents/[id]/pdf 는 영향 없음.
+- 관리자: 발송 직후 다이얼로그 + 문서 보기 카드에 링크·QR·"열람 비밀번호", "링크 복사"는 "견적서 링크: …\n열람 비밀번호: … (보낸 날짜 8자리)" 메시지를 복사.
+
+## 결제 조건 규칙 (2026-11-30, 오너: "500만원 미만은 선금 100%. 70대30, 50대50 조율 가능")
+- 기준 = 공급가(VAT 별도) subtotal. < 5,000,000 → "계약 시 개발비 전액(100%) 선금 지급", 이상 → 50/50. 견적 편집기 select [자동/100/70·30/50·50/직접 입력], 텍스트 직접 고치면 '직접 입력'.
+- 선택은 견적서 options.payment_plan + options.deposit_percent 로 저장(saveDraft 가 서버에서도 auto 를 재적용). options 가 없는 옛 견적은 문구로 추정(planOf): 빈 값·자동 문구·**옛 기본 문구 "계약 시 선금 N%, 검수 완료 후 잔금 M% (세금계산서 발행)"는 '자동'으로 간주** → 그 견적을 열어 저장하면 금액 기준 문구로 바뀐다(Q-2026-0001 이 해당될 수 있음).
+- 계약서 만들기: deposit = 견적 options.deposit_percent → 문구 파싱 → 금액 규칙 순. settings.deposit_percent(기본 50) 는 견적 없이 만드는 계약서용으로만 남음 → DB 기본값 50 은 규칙의 "이상 50/50"과 같아서 0006 마이그레이션 안 만듦.
+- template.ts: 100% 면 제4조에 잔금 문장 없이 "전액(100%)…선금으로 계약 체결일로부터 7일 이내", 제10조 해지 정산도 "이미 지급된 대금을 정산"으로 바뀜. 0% 는 기존 검수 후 일시불.
 
 ## PDF·인쇄 (함정 많음)
 - 서버 PDF = 같은 /d/[token] 페이지를 headless Chromium 이 인쇄. Vercel: @sparticuz/chromium + puppeteer-core(serverExternalPackages, outputFileTracingIncludes 로 bin/*.br 포함, maxDuration 60). 로컬: CHROME_PATH → %LOCALAPPDATA%/ms-playwright/chromium-*/chrome-win64. 브라우저(쿠키 없음)가 draft 도 열 수 있게 ?render=<2분 HMAC 티켓>(DOCUMENT_RENDER_SECRET, 없으면 service key 파생). 티켓 렌더는 열람 집계 안 함.
@@ -469,3 +484,5 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 ## 확인 도구 (레포 밖 C:\Temp\pluck-docs)
 - `CRM_FIXTURE=1 next dev -p 3100` 이면 문서 저장소가 OS temp 의 pluck-documents-fixture.json(서명 이미지 포함)로 바뀌어 DB 없이 전체 흐름이 돈다. e2e.mjs = 설정 도장 그리기 → 14품목 견적 → 발송 → 계약서 만들기(옵션 반영 확인) → 발송 → 모바일 390 터치(CDP touch) 승인 → 데스크톱 마우스 서명 → 서버 PDF + emulateMedia print PDF. PDF 는 PyMuPDF(pymupdf)로 PNG 렌더해 눈으로 확인(pdftoppm 없음).
 - 로컬 PG17(C:\Program Files\PostgreSQL\17) 에 stub(auth.jwt, storage, extensions.pgcrypto) 깔고 0001~0005 를 두 번 돌려 idempotent·트리거·RLS 를 검사했다(C:\Temp\pluck-docs\stub.sql, t.sql).
+- e2e-gate.mjs(같은 폴더) = 결제 조건 자동/선택 → 발송 다이얼로그 비밀번호·복사 → 100% 계약서 조항 → 게이트 HTML 누출 검사 → 오답·레이트 리밋 → 쿠키 속성·새로고침 → /pdf 쿠키/위조/티켓. Next 16 은 레포당 dev 서버 1개만 허용(두 번째는 'Another next dev server is already running' 으로 종료). 클립보드는 Windows 에서 
+ 으로 읽힘, context.cookies(url) 은 path 가 맞는 URL 을 줘야 path 스코프 쿠키가 보임.

@@ -242,7 +242,10 @@ export type DocumentItem = {
 };
 
 export type DocumentOptions = {
+  /** Contract: 선금 %. Quote: the % implied by its payment plan (carried into the contract). */
   deposit_percent?: number;
+  /** Quote only: 결제 조건 select (auto = 500만원 기준). */
+  payment_plan?: "auto" | "100" | "70" | "50" | "custom";
   warranty_months?: number;
   court?: string;
 };

@@ -1,16 +1,25 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
-import { isExpired } from "@/lib/documents/format";
+import { documentPasscode, isExpired } from "@/lib/documents/format";
 import { publicRepo } from "@/lib/documents/repo";
 import {
   clientIp,
   contentHash,
+  createGateCookie,
   decodeSignaturePng,
+  GATE_COOKIE,
+  GATE_LIMIT,
+  gateCookieOptions,
   hashIp,
+  passcodeFailures,
+  passcodeMatches,
+  PASSCODE_REASON,
+  verifyGateCookie,
   isRateLimited,
   notifyDocument,
   providerOf,
@@ -50,6 +59,10 @@ export async function signDocument(token: string, raw: unknown): Promise<SignRes
 
   const doc = await repo.byToken(token).catch(() => null);
   if (!doc || doc.status === "draft") return { ok: false, error: "문서를 찾을 수 없어요." };
+  const gate = (await cookies()).get(GATE_COOKIE)?.value;
+  if (!verifyGateCookie(token, documentPasscode(doc), gate)) {
+    return { ok: false, error: "열람 비밀번호를 먼저 입력해 주세요. 새로고침해 주세요." };
+  }
 
   const fail = async (error: string, reason: string) => {
     await repo.addEvent({ document_id: doc.id, kind: "sign_failed", ip_hash: ipHash, user_agent: userAgent, detail: { reason } });
@@ -121,4 +134,44 @@ export async function signDocument(token: string, raw: unknown): Promise<SignRes
   });
   after(() => notifyDocument(updated, "signed", data.title ? `${data.title} ${data.name}` : data.name));
   return { ok: true };
+}
+
+export type UnlockState = { error: string | null };
+
+const WRONG_CODE = "비밀번호가 맞지 않아요. 문서를 받은 날짜 8자리를 입력해 주세요.";
+const TOO_MANY = "시도가 너무 많아요. 잠시 후 다시 시도해 주세요.";
+
+/**
+ * 열람 비밀번호 gate (bound to the token in gate.tsx). Right code → httpOnly cookie scoped
+ * to /d/<token> for 30 days, then back to the page. Wrong codes are logged per document +
+ * IP; 5 in 10 minutes locks that pair out until the window passes.
+ */
+export async function unlockDocument(token: string, _prev: UnlockState, form: FormData): Promise<UnlockState> {
+  if (typeof token !== "string" || !TOKEN.test(token)) return { error: "문서를 찾을 수 없어요." };
+  const repo = publicRepo();
+  if (!repo) return { error: "지금은 문서를 열 수 없어요. 잠시 후 다시 시도해 주세요." };
+  const doc = await repo.byToken(token).catch(() => null);
+  if (!doc || doc.status === "draft") return { error: "문서를 찾을 수 없어요." };
+
+  const h = await headers();
+  // No IP header (rare): still limit per document.
+  const ipHash = hashIp(clientIp(h) ?? "unknown")!;
+  if ((await passcodeFailures(repo, doc.id, ipHash)) >= GATE_LIMIT.attempts) return { error: TOO_MANY };
+
+  const code = String(form.get("code") ?? "").replace(/\D/g, "").slice(0, 8);
+  if (!passcodeMatches(code, documentPasscode(doc))) {
+    await repo.addEvent({
+      document_id: doc.id,
+      kind: "sign_failed",
+      ip_hash: ipHash,
+      user_agent: h.get("user-agent")?.slice(0, 500) ?? null,
+      detail: { reason: PASSCODE_REASON },
+    });
+    return { error: WRONG_CODE };
+  }
+
+  const value = createGateCookie(token, documentPasscode(doc));
+  if (!value) return { error: "지금은 문서를 열 수 없어요. 잠시 후 다시 시도해 주세요." };
+  (await cookies()).set(GATE_COOKIE, value, gateCookieOptions(token));
+  redirect(`/d/${token}`);
 }

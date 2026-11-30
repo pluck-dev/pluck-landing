@@ -40,6 +40,9 @@ export type EventInsert = {
   detail?: Json;
 };
 
+/** Narrows countEvents: one document, and/or events whose detail.reason matches. */
+export type EventFilter = { documentId?: string; reason?: string };
+
 export interface DocRepo {
   readonly fixture: boolean;
   list(): Promise<DocumentRow[]>;
@@ -54,7 +57,7 @@ export interface DocRepo {
   signatures(documentId: string): Promise<DocumentSignatureRow[]>;
   addSignature(row: Omit<DocumentSignatureRow, "id" | "created_at">): Promise<DocumentSignatureRow>;
   addEvent(event: EventInsert): Promise<void>;
-  countEvents(ipHash: string, kinds: DocumentEventKind[], sinceIso: string): Promise<number>;
+  countEvents(ipHash: string, kinds: DocumentEventKind[], sinceIso: string, filter?: EventFilter): Promise<number>;
   events(documentId: string): Promise<DocumentEventRow[]>;
   putFile(filePath: string, bytes: Buffer): Promise<void>;
   getFile(filePath: string): Promise<Buffer | null>;
@@ -184,13 +187,16 @@ class SupabaseRepo implements DocRepo {
     if (error) console.error("[documents] event log failed", error.message);
   }
 
-  async countEvents(ipHash: string, kinds: DocumentEventKind[], sinceIso: string) {
-    const { count, error } = await this.db
+  async countEvents(ipHash: string, kinds: DocumentEventKind[], sinceIso: string, filter?: EventFilter) {
+    let query = this.db
       .from("document_events")
       .select("id", { count: "exact", head: true })
       .eq("ip_hash", ipHash)
       .in("kind", kinds)
       .gte("created_at", sinceIso);
+    if (filter?.documentId) query = query.eq("document_id", filter.documentId);
+    if (filter?.reason) query = query.contains("detail", { reason: filter.reason });
+    const { count, error } = await query;
     if (error) return 0;
     return count ?? 0;
   }
@@ -408,9 +414,14 @@ class FixtureRepo implements DocRepo {
     await this.write(d);
   }
 
-  async countEvents(ipHash: string, kinds: DocumentEventKind[], sinceIso: string) {
+  async countEvents(ipHash: string, kinds: DocumentEventKind[], sinceIso: string, filter?: EventFilter) {
     return (await this.read()).events.filter(
-      (e) => e.ip_hash === ipHash && kinds.includes(e.kind) && e.created_at >= sinceIso,
+      (e) =>
+        e.ip_hash === ipHash &&
+        kinds.includes(e.kind) &&
+        e.created_at >= sinceIso &&
+        (!filter?.documentId || e.document_id === filter.documentId) &&
+        (!filter?.reason || (e.detail as { reason?: string } | null)?.reason === filter.reason),
     ).length;
   }
 

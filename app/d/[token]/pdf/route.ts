@@ -1,6 +1,15 @@
+import { cookies } from "next/headers";
+import { documentPasscode } from "@/lib/documents/format";
 import { publicRepo } from "@/lib/documents/repo";
 import { pdfFileName, pdfResponse, renderPdf } from "@/lib/documents/pdf";
-import { clientIp, createRenderTicket, hashIp, isRateLimited } from "@/lib/documents/service";
+import {
+  clientIp,
+  createRenderTicket,
+  GATE_COOKIE,
+  hashIp,
+  isRateLimited,
+  verifyGateCookie,
+} from "@/lib/documents/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +18,11 @@ export const maxDuration = 60;
 
 const TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
 
-/** Public PDF of a sent / signed document (same page, printed by headless Chromium). */
+/**
+ * Public PDF of a sent / signed document (same page, printed by headless Chromium).
+ * Needs the 열람 비밀번호 gate cookie; without it the visitor is sent to the gate.
+ * Chromium itself opens the page with a render ticket, not the cookie.
+ */
 export async function GET(request: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
   if (!TOKEN.test(token)) return new Response("Not found", { status: 404 });
@@ -17,6 +30,10 @@ export async function GET(request: Request, ctx: { params: Promise<{ token: stri
   if (!repo) return new Response("Unavailable", { status: 503 });
   const doc = await repo.byToken(token).catch(() => null);
   if (!doc || doc.status === "draft") return new Response("Not found", { status: 404 });
+  const gate = (await cookies()).get(GATE_COOKIE)?.value;
+  if (!verifyGateCookie(token, documentPasscode(doc), gate)) {
+    return new Response(null, { status: 303, headers: { location: `/d/${token}`, "cache-control": "no-store" } });
+  }
 
   const ipHash = hashIp(clientIp(request.headers));
   if (await isRateLimited(repo, ipHash, "pdf")) {

@@ -4,8 +4,13 @@ import { z } from "zod";
 import { getAdmin } from "@/lib/crm/auth";
 import {
   addDays,
+  autoDepositPercent,
+  autoPaymentTerms,
   computeTotals,
+  depositFromTerms,
   itemAmount,
+  planDeposit,
+  planOf,
   todayKst,
 } from "@/lib/documents/format";
 import { adminRepo, type DocInsert } from "@/lib/documents/repo";
@@ -137,6 +142,7 @@ const draftSchema = z.object({
       deposit_percent: z.coerce.number().int().min(0).max(100).optional(),
       warranty_months: z.coerce.number().int().min(0).max(60).optional(),
       court: z.string().trim().max(40).optional(),
+      payment_plan: z.enum(["auto", "100", "70", "50", "custom"]).optional(),
     })
     .default({}),
 });
@@ -158,6 +164,14 @@ export async function saveDraft(raw: DraftInput): Promise<Ok<{ doc: DocumentRow 
     const totals = computeTotals(items);
     const { id, ...fields } = input;
     const row = { ...fields, items, ...totals };
+    if (row.kind === "quote") {
+      // 결제 조건 rule (공급가 500만원 미만 = 선금 100%) is applied here too, so the saved
+      // terms always match the saved totals when the plan is "auto".
+      const plan = row.options.payment_plan ?? planOf(row.payment_terms, totals.subtotal);
+      if (plan === "auto") row.payment_terms = autoPaymentTerms(totals.subtotal);
+      const deposit = planDeposit(plan, totals.subtotal, row.payment_terms);
+      row.options = { payment_plan: plan, ...(deposit === null ? {} : { deposit_percent: deposit }) };
+    }
     if (id) {
       const doc = await repo.update(id, row, ["draft"]);
       if (!doc) return { ok: false, error: "작성 중인 문서만 고칠 수 있어요. 발송된 문서는 '새 버전 만들기'를 써 주세요." };
@@ -245,8 +259,13 @@ export async function contractFromQuote(quoteId: string): Promise<Ok<{ doc: Docu
     if (!quote || quote.kind !== "quote") return { ok: false, error: "견적서를 찾지 못했어요." };
     const settings = await repo.settings();
     const provider = providerFromSettings(settings);
+    // 선금 % follows the quote's payment plan (100 / 70 / 50), not the settings default.
+    const deposit =
+      quote.options.deposit_percent ??
+      depositFromTerms(quote.payment_terms) ??
+      autoDepositPercent(quote.subtotal);
     const options = {
-      deposit_percent: settings.deposit_percent,
+      deposit_percent: deposit,
       warranty_months: settings.warranty_months,
       court: settings.court,
     };

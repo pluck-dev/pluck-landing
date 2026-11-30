@@ -145,6 +145,60 @@
   color: var(--muted);
 }
 
+/* 열람 비밀번호 gate */
+.docv-gate {
+  max-width: 360px;
+  padding-top: 16vh;
+}
+
+.docv-gate label {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.docv-gate-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 0 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.18em;
+  text-align: center;
+}
+
+.docv-gate-input::placeholder {
+  letter-spacing: 0.08em;
+  color: #b8bcc6;
+}
+
+.docv-gate-input:focus-visible {
+  outline: 3px solid #3558e8;
+  outline-offset: 2px;
+  border-color: #3558e8;
+}
+
+.docv-gate-input[aria-invalid="true"] {
+  border-color: #d64545;
+}
+
+.docv-empty .docv-gate-error {
+  color: #c23b3b;
+  font-size: 14px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.docv-gate-btn {
+  width: 100%;
+  border-radius: 12px;
+}
+
 /* Sign dialog */
 .docv-dialog {
   width: min(560px, calc(100vw - 24px));

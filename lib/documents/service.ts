@@ -179,6 +179,66 @@ export function verifyRenderTicket(token: string, ticket: string | null | undefi
 }
 
 // ---------------------------------------------------------------------------
+// 열람 비밀번호 gate: after the right code (documentPasscode = 보낸 날짜 YYYYMMDD) the
+// visitor gets an httpOnly cookie scoped to /d/<token>: "<exp>.<HMAC(token, code, exp)>"
+// with the render secret. The PDF renderer never needs it (it carries a render ticket).
+// ---------------------------------------------------------------------------
+
+export const GATE_COOKIE = "pluck_doc_gate";
+export const GATE_DAYS = 30;
+
+function gateSig(secret: string, token: string, code: string, exp: number) {
+  return createHmac("sha256", secret).update(`gate:${token}:${code}:${exp}`).digest("base64url");
+}
+
+export function createGateCookie(token: string, code: string) {
+  const secret = ticketSecret();
+  if (!secret) return null;
+  const exp = Math.floor(Date.now() / 1000) + GATE_DAYS * 86400;
+  return `${exp}.${gateSig(secret, token, code, exp)}`;
+}
+
+export function verifyGateCookie(token: string, code: string, value: string | null | undefined) {
+  if (!value) return false;
+  const secret = ticketSecret();
+  const [expRaw, sig] = value.split(".");
+  const exp = Number(expRaw);
+  if (!secret || !sig || !Number.isFinite(exp) || exp < Date.now() / 1000) return false;
+  const a = Buffer.from(sig);
+  const b = Buffer.from(gateSig(secret, token, code, exp));
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function gateCookieOptions(token: string) {
+  return {
+    httpOnly: true,
+    // Browsers accept Secure cookies on http://localhost too, so this is safe in dev.
+    secure: true,
+    sameSite: "lax" as const,
+    path: `/d/${token}`,
+    maxAge: GATE_DAYS * 86400,
+  };
+}
+
+export function passcodeMatches(input: string, expected: string) {
+  const a = Buffer.from(input);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Wrong codes are logged as document_events kind 'sign_failed' + detail.reason 'passcode'
+ * (0005's kind check is fixed; no new kind). Limit = 5 per document + IP per 10 minutes.
+ */
+export const GATE_LIMIT = { attempts: 5, minutes: 10 };
+export const PASSCODE_REASON = "passcode";
+
+export async function passcodeFailures(repo: DocRepo, documentId: string, ipHash: string) {
+  const since = new Date(Date.now() - GATE_LIMIT.minutes * 60_000).toISOString();
+  return repo.countEvents(ipHash, ["sign_failed"], since, { documentId, reason: PASSCODE_REASON });
+}
+
+// ---------------------------------------------------------------------------
 // Visitors: IP hash (same salt as the inquiry form), rate limits
 // ---------------------------------------------------------------------------
 
@@ -204,7 +264,12 @@ export async function isRateLimited(repo: DocRepo, ipHash: string | null, limit:
   if (!ipHash) return false;
   const rule = RATE_LIMITS[limit];
   const since = new Date(Date.now() - 3600_000).toISOString();
-  return (await repo.countEvents(ipHash, [...rule.kinds], since)) >= rule.perHour;
+  let count = await repo.countEvents(ipHash, [...rule.kinds], since);
+  // Wrong 열람 비밀번호 attempts share the sign_failed kind but have their own limit.
+  if (limit === "sign" && count > 0) {
+    count -= await repo.countEvents(ipHash, ["sign_failed"], since, { reason: PASSCODE_REASON });
+  }
+  return count >= rule.perHour;
 }
 
 // ---------------------------------------------------------------------------

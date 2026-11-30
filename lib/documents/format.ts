@@ -141,3 +141,89 @@ export function documentNumber(number: string | null, version: number) {
 export function isExpired(kind: DocumentKind, validUntil: string | null, today = todayKst()) {
   return kind === "quote" && Boolean(validUntil) && (validUntil as string) < today;
 }
+
+// ---------------------------------------------------------------------------
+// 열람 비밀번호: the date the document was sent (KST) as YYYYMMDD.
+// A deterministic rule, not a stored secret, so the owner can say "보낸 날짜 8자리예요".
+// Weak on its own: it only protects together with the 192-bit link token.
+// ---------------------------------------------------------------------------
+
+const kstDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** sent_at's date in Asia/Seoul; a never-sent document falls back to issue_date. */
+export function documentPasscode(doc: { sent_at: string | null; issue_date: string }) {
+  const date = doc.sent_at ? kstDate.format(new Date(doc.sent_at)) : doc.issue_date.slice(0, 10);
+  return date.replace(/-/g, "");
+}
+
+/** Ready-to-paste message for the client (카톡·문자). */
+export function shareMessage(kind: DocumentKind, url: string, passcode: string) {
+  return `${kindLabels[kind]} 링크: ${url}\n열람 비밀번호: ${passcode} (보낸 날짜 8자리)`;
+}
+
+// ---------------------------------------------------------------------------
+// 결제 조건 (오너 규칙): 공급가(VAT 별도) 500만원 미만 = 선금 100%, 이상 = 기본 50/50.
+// 70/30, 50/50 은 협의로 고를 수 있다.
+// ---------------------------------------------------------------------------
+
+export const FULL_PREPAY_UNDER = 5_000_000;
+
+export type PaymentPlan = "auto" | "100" | "70" | "50" | "custom";
+
+export const PAYMENT_TERMS: Record<100 | 70 | 50, string> = {
+  100: "계약 시 개발비 전액(100%) 선금 지급",
+  70: "계약 시 선금 70%, 검수 완료 후 잔금 30%",
+  50: "계약 시 선금 50%, 검수 완료 후 잔금 50%",
+};
+
+export const PAYMENT_PLAN_LABELS: Record<PaymentPlan, string> = {
+  auto: "자동(금액 기준)",
+  "100": "선금 100%",
+  "70": "선금 70% · 잔금 30%",
+  "50": "선금 50% · 잔금 50%",
+  custom: "직접 입력",
+};
+
+export function autoDepositPercent(subtotal: number): 100 | 50 {
+  return Number(subtotal) < FULL_PREPAY_UNDER ? 100 : 50;
+}
+
+export function autoPaymentTerms(subtotal: number) {
+  return PAYMENT_TERMS[autoDepositPercent(subtotal)];
+}
+
+/** Deposit % implied by a plan, or (custom text) read from the wording. */
+export function planDeposit(plan: PaymentPlan, subtotal: number, text: string): number | null {
+  if (plan === "auto") return autoDepositPercent(subtotal);
+  if (plan === "custom") return depositFromTerms(text);
+  return Number(plan);
+}
+
+/** "전액" / "선금 70%" → 100 / 70. null when the wording doesn't say. */
+export function depositFromTerms(text: string): number | null {
+  const t = text.replace(/\s+/g, " ");
+  if (/전액|100\s*%/.test(t)) return 100;
+  const m = t.match(/선금\s*(\d{1,3})\s*%/);
+  if (m) {
+    const n = Number(m[1]);
+    return n >= 0 && n <= 100 ? n : null;
+  }
+  return null;
+}
+
+/** Earlier builds auto-filled this wording; treat it as "not edited by hand". */
+const LEGACY_AUTO = /^계약 시 선금 \d{1,3}%, 검수 완료 후 잔금 \d{1,3}% \(세금계산서 발행\)$/;
+
+/** Which select option an existing quote's terms correspond to. */
+export function planOf(text: string, subtotal: number, stored?: PaymentPlan | null): PaymentPlan {
+  if (stored && stored in PAYMENT_PLAN_LABELS) return stored;
+  const t = text.trim();
+  if (!t || t === autoPaymentTerms(subtotal) || LEGACY_AUTO.test(t)) return "auto";
+  for (const p of [100, 70, 50] as const) if (t === PAYMENT_TERMS[p]) return String(p) as PaymentPlan;
+  return "custom";
+}

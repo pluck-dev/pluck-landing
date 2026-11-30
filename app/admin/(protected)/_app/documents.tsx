@@ -9,15 +9,23 @@ import { QrSvg } from "@/components/documents/qr";
 import { SignaturePad, type SignaturePadHandle } from "@/components/documents/signature-pad";
 import {
   addDays,
+  autoPaymentTerms,
   computeTotals,
   DEFAULT_PROVIDER,
   documentNumber,
+  documentPasscode,
   formatWon,
+  FULL_PREPAY_UNDER,
   itemAmount,
   kindLabels,
   koreanAmount,
+  PAYMENT_PLAN_LABELS,
+  PAYMENT_TERMS,
+  planOf,
+  shareMessage,
   statusLabel,
   todayKst,
+  type PaymentPlan,
 } from "@/lib/documents/format";
 import { CONTRACT_TEMPLATE_NOTE, contractTemplate } from "@/lib/documents/template";
 import { matches } from "@/lib/crm/derive";
@@ -233,6 +241,8 @@ type Form = {
   items: FormItem[];
   notes: string;
   payment_terms: string;
+  /** Quote: 결제 조건 select. "auto" = text follows the 공급가 (500만원 rule). */
+  payment_plan: PaymentPlan;
   body: string;
   deposit_percent: string;
   warranty_months: string;
@@ -269,6 +279,7 @@ function formFrom(doc: DocumentRow): Form {
     })),
     notes: doc.notes,
     payment_terms: doc.payment_terms,
+    payment_plan: planOf(doc.payment_terms, doc.subtotal, doc.options.payment_plan),
     body: doc.body,
     deposit_percent: String(doc.options.deposit_percent ?? 50),
     warranty_months: String(doc.options.warranty_months ?? 3),
@@ -296,10 +307,8 @@ function newForm(kind: DocumentKind, settings: DocumentSettingsRow): Form {
     term_end: "",
     items: [blankItem()],
     notes: "",
-    payment_terms:
-      kind === "quote" && deposit > 0 && deposit < 100
-        ? `계약 시 선금 ${deposit}%, 검수 완료 후 잔금 ${100 - deposit}% (세금계산서 발행)`
-        : "",
+    payment_terms: kind === "quote" ? autoPaymentTerms(0) : "",
+    payment_plan: kind === "quote" ? "auto" : "custom",
     body: "",
     deposit_percent: String(deposit),
     warranty_months: String(settings.warranty_months),
@@ -329,6 +338,12 @@ function itemsOf(form: Form) {
         amount: itemAmount({ qty, unit_price }),
       };
     });
+}
+
+/** The terms as saved: in "auto" mode they always follow the current 공급가. */
+function termsOf(form: Form) {
+  if (form.kind !== "quote") return form.payment_terms;
+  return form.payment_plan === "auto" ? autoPaymentTerms(computeTotals(itemsOf(form)).subtotal) : form.payment_terms;
 }
 
 function templateFor(form: Form, settings: DocumentSettingsRow) {
@@ -371,7 +386,7 @@ function toInput(form: Form, id: string | null): DraftInput {
       unit_price: i.unit_price,
     })),
     notes: form.notes,
-    payment_terms: form.payment_terms,
+    payment_terms: termsOf(form),
     body: form.kind === "contract" ? form.body : "",
     options:
       form.kind === "contract"
@@ -380,7 +395,7 @@ function toInput(form: Form, id: string | null): DraftInput {
             warranty_months: num(form.warranty_months),
             court: form.court,
           }
-        : {},
+        : { payment_plan: form.payment_plan },
   };
 }
 
@@ -415,7 +430,7 @@ function paperFromForm(form: Form, doc: DocumentRow | null): PaperDoc {
     items,
     ...computeTotals(items),
     notes: form.notes,
-    payment_terms: form.payment_terms,
+    payment_terms: termsOf(form),
     body: form.body,
     options: {},
     signed_at: doc?.signed_at ?? null,
@@ -425,6 +440,7 @@ function paperFromForm(form: Form, doc: DocumentRow | null): PaperDoc {
 
 export function DocumentEditorView({ id }: { id?: string }) {
   const docs = useDocuments();
+  const [sent, setSent] = useState<DocumentRow | null>(null);
   const params = useSearchParams();
   const doc = id ? docs.data?.documents.find((d) => d.id === id) ?? null : null;
 
@@ -433,14 +449,78 @@ export function DocumentEditorView({ id }: { id?: string }) {
   if (id && !doc) return <Empty>문서를 찾지 못했어요. 삭제됐거나 주소가 잘못됐어요.</Empty>;
   const kind = (doc?.kind ?? (params.get("kind") === "contract" ? "contract" : "quote")) as DocumentKind;
   return (
-    <Editor
-      key={doc ? `${doc.id}:${doc.updated_at}` : `new:${kind}`}
-      doc={doc}
-      kind={kind}
-      settings={docs.data.settings}
-      seal={docs.data.seal}
-      all={docs.data.documents}
-    />
+    <>
+      <Editor
+        key={doc ? `${doc.id}:${doc.updated_at}` : `new:${kind}`}
+        doc={doc}
+        kind={kind}
+        settings={docs.data.settings}
+        seal={docs.data.seal}
+        all={docs.data.documents}
+        onSent={setSent}
+      />
+      {sent && <SentDialog doc={sent} onClose={() => setSent(null)} />}
+    </>
+  );
+}
+
+/** Shown right after 발송: link, QR and 열람 비밀번호 with a ready-to-paste message. */
+function SentDialog({ doc, onClose }: { doc: DocumentRow; onClose: () => void }) {
+  const url = docUrl(doc.public_token);
+  return (
+    <div className="adm-doc-sent-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="adm-card adm-doc-sent"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="adm-doc-sent-title"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === "Escape" && onClose()}
+      >
+        <h2 id="adm-doc-sent-title" className="adm-card-title">
+          발송했어요. 링크와 비밀번호를 전달해 주세요
+        </h2>
+        <SharePanel doc={doc} url={url} />
+        <div className="adm-doc-sent-foot">
+          <button type="button" className="adm-btn" onClick={onClose} autoFocus>
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Link + QR + 열람 비밀번호 (보낸 날짜 YYYYMMDD) + a copy button for the ready message. */
+function SharePanel({ doc, url }: { doc: DocumentRow; url: string }) {
+  const { toast } = useAdmin();
+  const code = documentPasscode(doc);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(shareMessage(doc.kind, url, code));
+      toast("링크와 열람 비밀번호를 복사했어요.");
+    } catch {
+      toast("복사하지 못했어요. 직접 선택해 복사해 주세요.", "error");
+    }
+  };
+  return (
+    <div className="adm-doc-share">
+      <QrSvg value={url} size={120} label="문서 링크 QR" />
+      <div className="adm-stack">
+        <input className="adm-input" readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="문서 링크" />
+        <div className="adm-doc-code">
+          <span>
+            열람 비밀번호: <strong data-testid="doc-passcode">{code}</strong>
+          </span>
+          <button type="button" className="adm-btn adm-btn-sm adm-btn-primary" onClick={copy}>
+            링크·비밀번호 복사
+          </button>
+        </div>
+        <p className="adm-muted">
+          받는 분은 링크(또는 출력물 QR)를 열고 비밀번호 = 보낸 날짜 8자리를 입력해야 문서를 볼 수 있어요. 받는 사람에게만 보내 주세요.
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -450,12 +530,14 @@ function Editor({
   settings,
   seal,
   all,
+  onSent,
 }: {
   doc: DocumentRow | null;
   kind: DocumentKind;
   settings: DocumentSettingsRow;
   seal: string | null;
   all: DocumentRow[];
+  onSent: (doc: DocumentRow) => void;
 }) {
   const qc = useQueryClient();
   const { toast } = useAdmin();
@@ -522,7 +604,7 @@ function Editor({
     run(async () => {
       if (!doc) return;
       const ok = window.confirm(
-        "발송하면 링크와 QR이 만들어지고, 이후에는 내용을 고칠 수 없어요(고치려면 새 버전).\n메일이나 문자는 보내지 않아요. 링크를 직접 전달해 주세요.\n\n발송할까요?",
+        `발송하면 링크와 QR이 만들어지고, 이후에는 내용을 고칠 수 없어요(고치려면 새 버전).\n메일이나 문자는 보내지 않아요. 링크를 직접 전달해 주세요.\n\n받는 분은 열람 비밀번호 = 보낸 날짜 8자리(오늘 보내면 ${todayKst().replace(/-/g, "")})를 입력해야 열 수 있어요.\n\n발송할까요?`,
       );
       if (!ok) return;
       const saved = await saveDraft(toInput(form, doc.id));
@@ -530,14 +612,20 @@ function Editor({
       const r = await sendDocument(doc.id);
       if (!r.ok) throw new Error(r.error);
       await refresh();
-      toast(r.sealApplied ? "발송 상태로 바꿨어요. 링크를 복사해 전달해 주세요." : "발송했어요. 도장/서명이 설정에 없어 공급자 칸이 비어 있어요.");
+      onSent(r.doc);
+      toast(
+        r.sealApplied
+          ? `발송했어요. 열람 비밀번호는 ${documentPasscode(r.doc)} 예요.`
+          : "발송했어요. 도장/서명이 설정에 없어 공급자 칸이 비어 있어요.",
+      );
     });
 
   const copyLink = () =>
     run(async () => {
-      if (!url) return;
-      await navigator.clipboard.writeText(url);
-      toast("링크를 복사했어요.");
+      if (!url || !doc) return;
+      const code = documentPasscode(doc);
+      await navigator.clipboard.writeText(shareMessage(doc.kind, url, code));
+      toast(`링크와 열람 비밀번호(${code})를 복사했어요.`);
     });
 
   const doVoid = () =>
@@ -603,8 +691,8 @@ function Editor({
           </>
         )}
         {url && (
-          <button type="button" className="adm-btn" onClick={copyLink} disabled={busy}>
-            링크 복사
+          <button type="button" className="adm-btn" onClick={copyLink} disabled={busy} title="링크와 열람 비밀번호를 함께 복사해요">
+            링크 복사 <span className="adm-muted">· 비밀번호 {documentPasscode(doc!)}</span>
           </button>
         )}
         {doc?.kind === "quote" && doc.status !== "void" && (
@@ -860,10 +948,48 @@ function Editor({
               <section className="adm-card">
                 <h2 className="adm-card-title">조건</h2>
                 <div className="adm-stack">
-                  <label className="adm-label">
-                    결제 조건
-                    <textarea className="adm-input" rows={2} maxLength={2000} value={form.payment_terms} onChange={(e) => set("payment_terms", e.target.value)} />
-                  </label>
+                  <div className="adm-label">
+                    <div className="adm-doc-terms-head">
+                      <label htmlFor="adm-doc-terms">결제 조건</label>
+                      <select
+                        className="adm-input adm-doc-plan"
+                        aria-label="결제 조건 선택"
+                        value={form.payment_plan}
+                        onChange={(e) => {
+                          const plan = e.target.value as PaymentPlan;
+                          setForm((f) => ({
+                            ...f,
+                            payment_plan: plan,
+                            payment_terms:
+                              plan === "auto"
+                                ? autoPaymentTerms(totals.subtotal)
+                                : plan === "custom"
+                                  ? termsOf(f)
+                                  : PAYMENT_TERMS[Number(plan) as 100 | 70 | 50],
+                          }));
+                        }}
+                      >
+                        {(Object.keys(PAYMENT_PLAN_LABELS) as PaymentPlan[]).map((p) => (
+                          <option key={p} value={p}>
+                            {PAYMENT_PLAN_LABELS[p]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <textarea
+                      id="adm-doc-terms"
+                      className="adm-input"
+                      rows={2}
+                      maxLength={2000}
+                      value={termsOf(form)}
+                      onChange={(e) => setForm((f) => ({ ...f, payment_terms: e.target.value, payment_plan: "custom" }))}
+                    />
+                    <span className="adm-footnote">
+                      {form.payment_plan === "auto"
+                        ? `자동: 공급가(VAT 별도) ${formatWon(FULL_PREPAY_UNDER)} 미만이면 선금 100%, 이상이면 50/50. 금액이 바뀌면 따라 바뀌어요.`
+                        : "계약서를 만들면 이 조건의 선금 비율이 계약서에 들어가요."}
+                    </span>
+                  </div>
                   <label className="adm-label">
                     비고
                     <textarea className="adm-input" rows={3} maxLength={4000} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
@@ -948,6 +1074,7 @@ function DocumentInfo({
     view: "열람",
     sign: "서명",
     sign_failed: "서명 실패",
+    passcode: "비밀번호 오류",
     pdf: "PDF 다운로드",
     sent: "발송",
     void: "무효 처리",
@@ -958,15 +1085,7 @@ function DocumentInfo({
       {url && (
         <section className="adm-card">
           <h2 className="adm-card-title">고객에게 보낼 링크</h2>
-          <div className="adm-doc-share">
-            <QrSvg value={url} size={120} label="문서 링크 QR" />
-            <div className="adm-stack">
-              <input className="adm-input" readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="문서 링크" />
-              <p className="adm-muted">
-                메일·카카오톡으로 링크를 전달하거나 출력물의 QR을 찍게 하면 돼요. 로그인 없이 열리니 받는 사람에게만 보내 주세요.
-              </p>
-            </div>
-          </div>
+          <SharePanel doc={doc} url={url} />
         </section>
       )}
       <section className="adm-card">
@@ -1028,7 +1147,11 @@ function DocumentInfo({
             {detail.events.slice(0, 40).map((e) => (
               <li key={e.id}>
                 <time dateTime={e.created_at}>{fmtDateTime(e.created_at)}</time>
-                <span>{eventLabels[e.kind] ?? e.kind}</span>
+                <span>
+                  {(e.kind === "sign_failed" && (e.detail as { reason?: string } | null)?.reason === "passcode"
+                    ? eventLabels.passcode
+                    : eventLabels[e.kind]) ?? e.kind}
+                </span>
                 <span className="adm-muted" />
               </li>
             ))}
@@ -1144,7 +1267,7 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
               <input name="address" className="adm-input" defaultValue={settings.address} maxLength={200} />
             </label>
             <label>
-              기본 선금 비율 (%)
+              기본 선금 비율 (%, 견적 없이 만드는 계약서)
               <input name="deposit_percent" className="adm-input" defaultValue={settings.deposit_percent} inputMode="numeric" />
             </label>
             <label>
