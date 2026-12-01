@@ -142,9 +142,10 @@
 
 | 엔트리 | 앱 | 배포 | 링크 | 캡처 출처 |
 |---|---|---|---|---|
-| homecare-platform | 웹(고객용) | EC2 https://54-116-157-4.sslip.io/ko | 검(2026-11-10 오너 승인, 메인 url) | git 5cb20bb 실캡처(cover, 01, 02) |
-| homecare-platform | 아카데미 | EC2 https://academy.54-116-157-4.sslip.io/ko | 검(2026-11-10) | 라이브 비로그인 캡처 03·04, 블러 없음 |
-| homecare-platform | 관리자 | EC2 https://admin.54-116-157-4.sslip.io/ (로그인) | 검(2026-11-10) | apps/admin/.screens/redesign QA 캡처 05·06, 계정명·테스트 문의자 이름만 블러 |
+| homecare-platform | 공식 홈페이지(apps/korea) | https://www.bayadakorea.com/ | 검(2026-12-01 정식 오픈, 메인 url) | 라이브 캡처 cover·01 (2026-12-01) |
+| homecare-platform | 웹(고객용 시안) | EC2 https://43-202-243-136.sslip.io/ko | 검(2026-12-01 새 IP) | git 5cb20bb 실캡처 02 |
+| homecare-platform | 아카데미 | https://bestcareacademy.com/ko | 검(2026-12-01 정식 도메인) | 라이브 비로그인 캡처 03·04 (2026-12-01 재캡처) |
+| homecare-platform | 관리자 | https://admin.bestcareacademy.com/ (로그인) | 검(2026-11-10) | apps/admin/.screens/redesign QA 캡처 05·06, 계정명·테스트 문의자 이름만 블러 |
 | dealer-settlement | 웹(소개) | https://www.caryoung.co.kr/ | 검(2026-11-10, 메인 url) | 라이브 캡처 03·04, 블러 없음 |
 | dealer-settlement | 관리자 | https://admin.caryoung.co.kr/ (로그인) | 검(2026-11-10). 옛 Vercel admin-psi-amber-83·admin-psi-ashen 은 링크 금지 | 로컬 실행 + 가상 데이터 05·06, 로고 노출 |
 | dealer-settlement | 클라이언트(딜러 웹) | https://dealer.caryoung.co.kr/ (client-roan-six.vercel.app 대체) | 검(2026-11-10) | 기존 cover, 01, 02 |

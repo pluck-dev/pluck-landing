@@ -22,7 +22,7 @@
 
 ## 검증 결과 (2026-10-29)
 - boryoung.co.kr: 라이브 HTML 메타/카피가 clients/boryoung/apps/web 과 일치 → 링크 OK.
-- bayadakorea.com: WordPress/Elementor 사이트, 우리 코드 아님 → 링크 금지.
+- bayadakorea.com: (2026-10-29 당시) WordPress 라 링크 금지였음 → **2026-12-01 우리 apps/korea 로 교체 오픈, 이제 메인 링크**(아래 homecare-platform 절).
 - boxon.vercel.app: 스페인어 다른 서비스(타 소유) → 우리 boxon 아님, 링크·캡처 금지.
 - jeongfood.vercel.app: /admin/login 으로만 이동(공개 화면 없음). 로컬 실행은 운영 Supabase+실거래처 데이터에 붙으므로 금지 → 브랜드 썸네일.
 - ndrop.kr, draw.pluck.co.kr: DNS NXDOMAIN (피처드 카드/MORE TO EXPLORE 링크 죽어 있음, 오너 결정 대기).
@@ -86,7 +86,11 @@
 - PortfolioProject.apps?: {name, summary, url?}[] → 상세 페이지 개요 다음 '구성' 블록(3열 sage 카드, ≤700px 1열). url 은 링크가 허용된 앱에만, 카드 안 '열어 보기' pill. 히어로 '사이트 방문'(project.url)은 그대로.
 - 갤러리 alt/caption 은 앱 이름으로 시작('웹 ·', '아카데미 ·', '관리자 ·', '클라이언트 ·')해 어느 앱 화면인지 밝힌다. 갤러리 최대 6 → 앱당 2장.
 
-## homecare-platform(바야다) 3개 앱 = pluck-dev/bayada 모노레포 apps/{web,academy,admin}
+## homecare-platform(바야다) 정식 오픈 (2026-12-01, 오너: "바야다 다 만들어서 오픈까지 해서 플럭 사이트에도 반영")
+- 레포 D:\dev\clientsayadaayada (apps/korea·academy·admin·web). 정식 주소: 공식 홈페이지 https://www.bayadakorea.com/ (apps/korea, 워드프레스 대체 = 메인 url) · 아카데미 https://bestcareacademy.com/ko · 관리자 https://admin.bestcareacademy.com/ (로그인) · 웹(고객 서비스 시안) https://43-202-243-136.sslip.io/ko (바야다 쪽 결정: web 은 sslip 유지, 이전 결과물 확인용). 옛 54-116-157-4 sslip 은 죽음(서버 이전 11-24) → 링크 금지.
+- apps 4개 → 상세 '구성' 블록은 4개일 때 2x2(globals.css :has). 캡처: cover·01 = bayadakorea.com 라이브(히어로 / 서비스·소개 섹션, 협력기관 로고 섹션은 타사 로고라 제외), 02 = 예전 웹 01(git 5cb20bb), 03·04 = bestcareacademy 라이브 재캡처, 05·06 관리자 QA 그대로. 대표번호 1670-1379 는 회사 공개 번호라 그대로 둠.
+
+## (이전 기록) homecare-platform(바야다) 3개 앱 = pluck-dev/bayada 모노레포 apps/{web,academy,admin}
 - 배포: AWS EC2(개발·시연용, 무료 플랜) Caddy + sslip 호스트 — 웹 https://54-116-157-4.sslip.io/ko, 아카데미 https://academy.54-116-157-4.sslip.io/ko, 관리자 https://admin.54-116-157-4.sslip.io(로그인). 우리 레포 deploy/ec2 로 배포한 빌드(bayada 레포 .fry/MEMORY.md 'AWS 운영').
 - 2026-11-10 오너 승인으로 세 앱 모두 링크(project.url = 웹). 단 IP 기반 sslip 주소라 **서버 이전 시 깨진다** → 이전·정식 도메인 생기면 project.url·apps[].url 4곳을 함께 바꿀 것.
 - Vercel bayada.vercel.app(spacePluck/bayada) 은 타이틀 'Create Next App' 의 옛 빌드 + 호스트명에 브랜드 → 사용 금지.

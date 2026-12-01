@@ -1503,6 +1503,10 @@ summary:focus-visible {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
+/* 앱 4개(바야다)는 3+1 로 남지 않게 2x2 */
+.work-apps:has(> li:nth-child(4):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .work-apps li {
   display: flex;
   flex-direction: column;
