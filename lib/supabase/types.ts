@@ -391,6 +391,8 @@ export type DocumentRow = {
   last_viewed_at: string | null;
   signed_at: string | null;
   voided_at: string | null;
+  /** 0012: 목록에서 숨김(서명된 문서는 지우지 않고 숨긴다). */
+  archived_at?: string | null;
   content_hash: string | null;
   signed_snapshot: Json | null;
 };

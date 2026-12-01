@@ -79,7 +79,8 @@ import {
 import {
   contractFromQuote,
   decideDocumentRevision,
-  deleteDraft,
+  archiveDocument,
+  deleteDocument,
   duplicateDocument,
   loadDocumentDetail,
   loadDocuments,
@@ -129,11 +130,18 @@ export function DocumentListView() {
   });
   const [status, setStatus] = useState<DocumentStatus | undefined>();
   const [q, setQ] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "created_at", dir: -1 });
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: 1 }));
 
-  const all = useMemo(() => docs.data?.documents ?? [], [docs.data]);
+  const everything = useMemo(() => docs.data?.documents ?? [], [docs.data]);
+  const archivedCount = useMemo(() => everything.filter((d) => d.archived_at).length, [everything]);
+  // 숨긴 문서(0012 archived_at)는 '숨긴 문서' 를 켰을 때만 보인다.
+  const all = useMemo(
+    () => everything.filter((d) => (showArchived ? Boolean(d.archived_at) : !d.archived_at)),
+    [everything, showArchived],
+  );
   const byKind = useMemo(() => all.filter((d) => !kind || d.kind === kind), [all, kind]);
   const counts = useMemo(() => {
     const c: Partial<Record<DocumentStatus, number>> = {};
@@ -207,6 +215,13 @@ export function DocumentListView() {
             </button>
           ))}
         </nav>
+        {(archivedCount > 0 || showArchived) && (
+          <nav className="adm-tabs" aria-label="숨긴 문서">
+            <button type="button" aria-current={showArchived ? "page" : undefined} onClick={() => setShowArchived((v) => !v)}>
+              숨긴 문서 <span className="adm-count">{archivedCount}</span>
+            </button>
+          </nav>
+        )}
       </Toolbar>
 
       {docs.error ? (
@@ -260,7 +275,10 @@ export function DocumentListView() {
                   <td className="adm-num" data-label="열람">{d.view_count || "-"}</td>
                   <td className="adm-nowrap adm-muted" data-label="발행일">{fmtDate(d.issue_date)}</td>
                   <td className="adm-nowrap">
-                    <DuplicateButton doc={d} compact />
+                    <span className="adm-inline-actions">
+                      <DuplicateButton doc={d} compact />
+                      <RemoveButton doc={d} compact />
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -274,6 +292,74 @@ export function DocumentListView() {
       )}
       {!docs.isPending && !docs.error && <p className="adm-footnote">{rows.length}건 표시</p>}
     </>
+  );
+}
+
+/**
+ * 삭제(서명 안 된 문서) / 숨기기(서명된 문서) — 0012. 보낸 문서를 지우면 고객 링크도 열리지 않는다.
+ */
+function RemoveButton({ doc, compact = false, onDone }: { doc: DocumentRow; compact?: boolean; onDone?: () => void }) {
+  const qc = useQueryClient();
+  const { toast } = useAdmin();
+  const [busy, start] = useTransition();
+  const label = documentNumber(doc.number, doc.version);
+  const signed = Boolean(doc.signed_at) || doc.status === "signed";
+  const cls = compact ? "adm-btn adm-btn-sm adm-btn-ghost" : "adm-btn adm-btn-danger";
+  if (signed || doc.archived_at) {
+    const archived = Boolean(doc.archived_at);
+    return (
+      <button
+        type="button"
+        className={compact ? "adm-btn adm-btn-sm adm-btn-ghost" : "adm-btn"}
+        disabled={busy}
+        title={archived ? "목록에 다시 보이게 해요" : "서명된 문서는 지우지 않고 목록에서만 숨겨요"}
+        aria-label={`${label} ${archived ? "다시 보이기" : "목록에서 숨기기"}`}
+        onClick={() =>
+          start(async () => {
+            const r = await archiveDocument(doc.id, !archived);
+            if (!r.ok) {
+              toast(r.error, "error");
+              return;
+            }
+            await qc.invalidateQueries({ queryKey: DOCS_KEY });
+            toast(archived ? `${label} 을 다시 보이게 했어요.` : `${label} 을 목록에서 숨겼어요. '숨긴 문서'에서 볼 수 있어요.`);
+            onDone?.();
+          })
+        }
+      >
+        {archived ? "다시 보이기" : compact ? "숨기기" : "목록에서 숨기기"}
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={cls}
+      disabled={busy}
+      aria-label={`${label} 삭제`}
+      onClick={() =>
+        start(async () => {
+          const sent = doc.status !== "draft";
+          const ok = window.confirm(
+            sent
+              ? `${label} 을 삭제할까요?
+고객에게 보낸 링크도 더 이상 열리지 않아요. 되돌릴 수 없어요.`
+              : `${label} 을 삭제할까요? 되돌릴 수 없어요.`,
+          );
+          if (!ok) return;
+          const r = await deleteDocument(doc.id);
+          if (!r.ok) {
+            toast(r.error, "error");
+            return;
+          }
+          await qc.invalidateQueries({ queryKey: DOCS_KEY });
+          toast(`${label} 을 삭제했어요.`);
+          onDone?.();
+        })
+      }
+    >
+      <Trash2 size={14} aria-hidden="true" /> 삭제
+    </button>
   );
 }
 
@@ -999,16 +1085,6 @@ function Editor({
       toast(r.created ? "프로젝트를 만들었어요. 일정·결제가 계약서대로 들어갔어요." : r.applied ? "계약 내용을 프로젝트에 반영했어요." : "프로젝트를 열었어요.");
     });
 
-  const doDelete = () =>
-    run(async () => {
-      if (!doc || !window.confirm("작성 중인 문서를 삭제할까요?")) return;
-      const r = await deleteDraft(doc.id);
-      if (!r.ok) throw new Error(r.error);
-      await refresh();
-      navigate("/admin/documents");
-      toast("삭제했어요.");
-    });
-
   const pdfHref = doc ? `/api/documents/${doc.id}/pdf` : null;
   const title = doc ? `${kindLabels[doc.kind]} ${documentNumber(doc.number, doc.version)}` : `새 ${kindLabels[kind]}`;
 
@@ -1057,11 +1133,7 @@ function Editor({
             무효 처리
           </button>
         )}
-        {doc?.status === "draft" && (
-          <button type="button" className="adm-btn adm-btn-danger" onClick={doDelete} disabled={busy}>
-            삭제
-          </button>
-        )}
+        {doc && <RemoveButton doc={doc} onDone={() => (doc.signed_at || doc.archived_at ? refresh() : navigate("/admin/documents"))} />}
         {editable && (
           <button type="button" className="adm-btn" onClick={save} disabled={busy}>
             {doc ? "저장" : "저장하고 계속"}

@@ -461,15 +461,39 @@ export async function duplicateDocument(id: string): Promise<Ok<{ doc: DocumentR
   }
 }
 
-export async function deleteDraft(id: string): Promise<Ok<object> | Fail> {
+/**
+ * 삭제: 서명 안 된 문서는 상태와 상관없이 지운다(보낸 링크는 "찾을 수 없어요"가 된다).
+ * 서명된 문서는 증거라 지우지 않는다 → archiveDocument 로 목록에서 숨긴다. (0012)
+ */
+export async function deleteDocument(id: string): Promise<Ok<object> | Fail> {
   try {
     const { repo } = await context();
     const doc = await repo.get(id);
     if (!doc) return { ok: true };
-    if (doc.status !== "draft") return { ok: false, error: "발송된 문서는 지울 수 없어요. 무효 처리해 주세요." };
+    if (doc.signed_at || doc.status === "signed") {
+      return { ok: false, error: "서명된 문서는 기록이라 지울 수 없어요. '목록에서 숨기기'를 써 주세요." };
+    }
     await repo.remove(id);
     return { ok: true };
   } catch (error) {
+    const msg = error instanceof Error ? error.message : "";
+    if (/restrict|foreign key|violates/i.test(msg)) {
+      return { ok: false, error: "보낸 문서를 지우려면 supabase/migrations/0012_document_delete_archive.sql 을 먼저 적용해야 해요." };
+    }
+    return failure(error);
+  }
+}
+
+/** 목록에서 숨기기 / 다시 보이기 (0012 archived_at). 내용은 그대로라 서명된 문서에도 쓸 수 있다. */
+export async function archiveDocument(id: string, archived: boolean): Promise<Ok<{ doc: DocumentRow }> | Fail> {
+  try {
+    const { repo } = await context();
+    const doc = await repo.update(id, { archived_at: archived ? new Date().toISOString() : null });
+    if (!doc) return { ok: false, error: "문서를 찾지 못했어요." };
+    return { ok: true, doc };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "";
+    if (/archived_at/.test(msg)) return { ok: false, error: "숨기기는 0012 마이그레이션을 적용해야 쓸 수 있어요." };
     return failure(error);
   }
 }

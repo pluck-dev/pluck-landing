@@ -510,6 +510,12 @@ class FixtureRepo implements DocRepo {
     const doc = d.documents.find((x) => x.id === id);
     if (doc?.signed_at) throw new Error("문서 삭제: signed documents cannot be deleted");
     d.documents = d.documents.filter((x) => x.id !== id);
+    // Same as the DB (0012): seal rows and revision history go with the unsigned document.
+    d.signatures = d.signatures.filter((x) => x.document_id !== id);
+    d.events = d.events.filter((x) => x.document_id !== id);
+    if (Array.isArray((d as { revisions?: { document_id: string }[] }).revisions)) {
+      (d as { revisions: { document_id: string }[] }).revisions = (d as { revisions: { document_id: string }[] }).revisions.filter((x) => x.document_id !== id);
+    }
     await this.write(d);
   }
 

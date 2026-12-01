@@ -597,3 +597,12 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - 페이지 머리말·섹션 카드·버튼·입력·탭·배지·빈 상태·KPI 는 ui.tsx 공용 조각/클래스로. 화면별 one-off 스타일을 새로 만들지 않는다.
 - 모바일(≤640): 표는 카드형으로 바뀐다(thead 는 정렬 pill). 360/390 에서 가로 넘침 0 을 Playwright 로 확인(C:\Temp\pluck-docs4\e2e10.mjs 가 9화면 검사).
 - 문서 종이(components/documents/document.css, paper)는 인쇄 전용이라 이 시스템과 분리 — 건드리지 않는다.
+
+# 견적·계약 삭제·숨기기 (0012, 2026-12-02, 오너: "견적·계약에 삭제 기능이 없네")
+
+## 규칙과 WHY
+- 서명 안 된 문서(작성 중·발송·열람·무효)는 목록·편집 화면 어디서든 삭제(deleteDocument). 보낸 문서를 지우면 고객 링크는 "찾을 수 없어요"가 된다 → 확인창에 그 말을 쓴다.
+- 서명된 문서는 증거라 삭제 불가(0005 documents_guard_delete 그대로) → archived_at 으로 "목록에서 숨기기", 목록의 '숨긴 문서' 탭에서 다시 보이기. archived_at 은 내용 컬럼이 아니라 서명 후에도 바뀐다.
+- 0012 가 document_signatures·document_revisions 의 FK 를 cascade 로 바꿨다: 발송 때 복사된 공급자 도장 행 때문에 보낸 문서가 restrict 로 안 지워졌었음. 서명 문서는 부모 삭제 자체가 막히니 서명 기록이 날아갈 일 없음. revisions_guard_delete 는 부모가 이미 없을 때(cascade)만 통과, 직접 삭제는 여전히 거부.
+- 함정: 발송 때 Storage 에 복사된 도장 PNG(signatures/<id>/provider-*.png)는 지우지 않는다(공급자 도장 사본뿐, 고객 정보 없음).
+- 확인 스크립트 C:\Temp\pluck-docs7\del.cjs (픽스처, 11개 검사), 로컬 PG 검사 /tmp/t12.sql 패턴(pluck-docs5/setup.sh 뒤 0012 두 번).
