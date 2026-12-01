@@ -155,15 +155,42 @@ const kstDate = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-/** sent_at's date in Asia/Seoul; a never-sent document falls back to issue_date. */
-export function documentPasscode(doc: { sent_at: string | null; issue_date: string }) {
+type PasscodeDoc = {
+  kind: DocumentKind;
+  sent_at: string | null;
+  issue_date: string;
+  recipient_business_number?: string | null;
+};
+
+/** 10 digits of the recipient's 사업자등록번호, or null when it isn't a full number. */
+export function businessDigits(value: string | null | undefined) {
+  const digits = (value ?? "").replace(/\D/g, "");
+  return digits.length === 10 ? digits : null;
+}
+
+/**
+ * Which rule this document's 열람 비밀번호 follows (오너 규칙, 0009): a quote with the
+ * client's 사업자등록번호 → that number (10자리); everything else → 보낸 날짜 (8자리).
+ */
+export function passcodeKind(doc: PasscodeDoc): "business" | "date" {
+  return doc.kind === "quote" && businessDigits(doc.recipient_business_number) ? "business" : "date";
+}
+
+/** "사업자등록번호 10자리" / "보낸 날짜 8자리" — said next to the code everywhere. */
+export function passcodeHint(doc: PasscodeDoc) {
+  return passcodeKind(doc) === "business" ? "사업자등록번호 10자리" : "보낸 날짜 8자리";
+}
+
+/** The code itself. Date = sent_at's date in Asia/Seoul (never-sent → issue_date). */
+export function documentPasscode(doc: PasscodeDoc) {
+  if (passcodeKind(doc) === "business") return businessDigits(doc.recipient_business_number) as string;
   const date = doc.sent_at ? kstDate.format(new Date(doc.sent_at)) : doc.issue_date.slice(0, 10);
   return date.replace(/-/g, "");
 }
 
 /** Ready-to-paste message for the client (카톡·문자). */
-export function shareMessage(kind: DocumentKind, url: string, passcode: string) {
-  return `${kindLabels[kind]} 링크: ${url}\n열람 비밀번호: ${passcode} (보낸 날짜 8자리)`;
+export function shareMessage(doc: PasscodeDoc, url: string) {
+  return `${kindLabels[doc.kind]} 링크: ${url}\n열람 비밀번호: ${documentPasscode(doc)} (${passcodeHint(doc)})`;
 }
 
 // ---------------------------------------------------------------------------

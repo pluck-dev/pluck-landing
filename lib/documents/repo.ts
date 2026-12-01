@@ -343,7 +343,7 @@ const FIXTURE_FILE = path.join(/*turbopackIgnore: true*/ os.tmpdir(), "pluck-doc
 
 const CONTENT_KEYS: (keyof DocumentRow)[] = [
   "kind", "number", "version", "title", "recipient_company", "recipient_name",
-  "recipient_email", "recipient_phone", "recipient_address", "issue_date", "valid_until",
+  "recipient_email", "recipient_phone", "recipient_address", "recipient_business_number", "issue_date", "valid_until",
   "term_start", "term_end", "items", "subtotal", "vat", "total", "currency", "notes",
   "payment_terms", "body", "options", "annexes", "quote_options", "public_token",
 ];
@@ -408,6 +408,7 @@ class FixtureRepo implements DocRepo {
       recipient_email: "",
       recipient_phone: "",
       recipient_address: "",
+      recipient_business_number: "",
       issue_date: issue,
       valid_until: null,
       term_start: null,

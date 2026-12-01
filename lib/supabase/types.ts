@@ -333,6 +333,8 @@ export type DocumentRow = {
   recipient_email: string;
   recipient_phone: string;
   recipient_address: string;
+  /** 견적서 열람 비밀번호(10자리)로 쓰는 받는 회사 사업자등록번호. 0009. */
+  recipient_business_number: string;
   issue_date: string;
   valid_until: string | null;
   term_start: string | null;

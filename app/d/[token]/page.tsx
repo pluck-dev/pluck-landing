@@ -3,7 +3,7 @@ import { cookies, headers } from "next/headers";
 import { after, connection } from "next/server";
 import { DocumentPaper } from "@/components/documents/paper";
 import { RevisionDiff, RevisionHistory } from "@/components/documents/revisions";
-import { documentPasscode, formatWon, isExpired, kindLabels, longDate, statusLabel } from "@/lib/documents/format";
+import { documentPasscode, formatWon, passcodeHint, passcodeKind, isExpired, kindLabels, longDate, statusLabel } from "@/lib/documents/format";
 import { publicRepo } from "@/lib/documents/repo";
 import { isRevisable, revisionViews } from "@/lib/documents/revisions";
 import {
@@ -37,13 +37,17 @@ const TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
 export async function generateMetadata({ params }: Pick<Props, "params">): Promise<Metadata> {
   const { token } = await params;
   let kind: "quote" | "contract" | null = null;
+  let hint = "열람 비밀번호";
   if (TOKEN.test(token)) {
     const doc = await publicRepo()?.byToken(token).catch(() => null);
-    if (doc && doc.status !== "draft") kind = doc.kind;
+    if (doc && doc.status !== "draft") {
+      kind = doc.kind;
+      hint = `열람 비밀번호(${passcodeHint(doc)})`;
+    }
   }
   const label = kind === "quote" ? "견적서" : kind === "contract" ? "계약서" : "문서";
   const title = `${label} · 플럭(PLUCK)`;
-  const description = `플럭(PLUCK)에서 보낸 ${label}예요. 링크를 열고 열람 비밀번호(보낸 날짜 8자리)를 입력해 주세요.`;
+  const description = `플럭(PLUCK)에서 보낸 ${label}예요. 링크를 열고 ${hint}를 입력해 주세요.`;
   const image = { url: `/og/${kind ?? "document"}.png`, width: 1200, height: 630, alt: `플럭(PLUCK) ${label}` };
   return {
     title: { absolute: title },
@@ -85,7 +89,7 @@ export default async function DocumentPage({ params, searchParams }: Props) {
 
   if (!rendering) {
     const gate = (await cookies()).get(GATE_COOKIE)?.value;
-    if (!verifyGateCookie(token, documentPasscode(doc), gate)) return <DocumentGate token={token} />;
+    if (!verifyGateCookie(token, documentPasscode(doc), gate)) return <DocumentGate token={token} mode={passcodeKind(doc)} />;
   }
 
   const requestHeaders = await headers();

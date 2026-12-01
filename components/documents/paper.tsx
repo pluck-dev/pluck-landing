@@ -38,6 +38,7 @@ export type PaperDoc = {
   recipient_name: string;
   recipient_email: string;
   recipient_phone: string;
+  recipient_business_number?: string;
   recipient_address: string;
   issue_date: string;
   valid_until: string | null;
@@ -258,6 +259,7 @@ function QuoteTop({
             {doc.recipient_company && doc.recipient_name && (
               <Row k="담당자" v={doc.recipient_name} />
             )}
+            {doc.recipient_business_number && <Row k="사업자번호" v={doc.recipient_business_number} />}
             {doc.recipient_phone && <Row k="연락처" v={doc.recipient_phone} />}
             {doc.recipient_email && <Row k="이메일" v={doc.recipient_email} />}
             <Row k="견적일" v={longDate(doc.issue_date)} />

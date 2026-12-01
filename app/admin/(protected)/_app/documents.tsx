@@ -15,7 +15,10 @@ import {
   computeTotals,
   DEFAULT_PROVIDER,
   documentNumber,
+  businessDigits,
   documentPasscode,
+  passcodeHint,
+  passcodeKind,
   formatWon,
   FULL_PREPAY_UNDER,
   itemAmount,
@@ -327,6 +330,7 @@ type Form = {
   recipient_name: string;
   recipient_email: string;
   recipient_phone: string;
+  recipient_business_number: string;
   recipient_address: string;
   issue_date: string;
   valid_until: string;
@@ -393,6 +397,7 @@ function formFrom(doc: DocumentRow): Form {
     recipient_name: doc.recipient_name,
     recipient_email: doc.recipient_email,
     recipient_phone: doc.recipient_phone,
+    recipient_business_number: doc.recipient_business_number ?? "",
     recipient_address: doc.recipient_address,
     issue_date: doc.issue_date,
     valid_until: doc.valid_until ?? "",
@@ -431,6 +436,7 @@ function newForm(kind: DocumentKind, settings: DocumentSettingsRow): Form {
     recipient_name: "",
     recipient_email: "",
     recipient_phone: "",
+    recipient_business_number: "",
     recipient_address: "",
     issue_date: today,
     valid_until: kind === "quote" ? addDays(today, settings.quote_valid_days) : "",
@@ -544,6 +550,7 @@ function toInput(form: Form, id: string | null): DraftInput {
     recipient_name: form.recipient_name,
     recipient_email: form.recipient_email,
     recipient_phone: form.recipient_phone,
+    recipient_business_number: form.recipient_business_number,
     recipient_address: form.recipient_address,
     issue_date: form.issue_date,
     valid_until: form.kind === "quote" ? form.valid_until || null : null,
@@ -625,6 +632,7 @@ function paperFromForm(form: Form, doc: DocumentRow | null, all: DocumentRow[]):
     recipient_name: form.recipient_name,
     recipient_email: form.recipient_email,
     recipient_phone: form.recipient_phone,
+    recipient_business_number: form.recipient_business_number,
     recipient_address: form.recipient_address,
     issue_date: form.issue_date,
     valid_until: form.valid_until || null,
@@ -709,13 +717,13 @@ function SentDialog({ doc, onClose }: { doc: DocumentRow; onClose: () => void })
   );
 }
 
-/** Link + QR + 열람 비밀번호 (보낸 날짜 YYYYMMDD) + a copy button for the ready message. */
+/** Link + QR + 열람 비밀번호 (견적서: 사업자등록번호 / 그 외: 보낸 날짜) + a copy button for the ready message. */
 function SharePanel({ doc, url }: { doc: DocumentRow; url: string }) {
   const { toast } = useAdmin();
   const code = documentPasscode(doc);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(shareMessage(doc.kind, url, code));
+      await navigator.clipboard.writeText(shareMessage(doc, url));
       toast("링크와 열람 비밀번호를 복사했어요.");
     } catch {
       toast("복사하지 못했어요. 직접 선택해 복사해 주세요.", "error");
@@ -735,7 +743,7 @@ function SharePanel({ doc, url }: { doc: DocumentRow; url: string }) {
           </button>
         </div>
         <p className="adm-muted">
-          받는 분은 링크(또는 출력물 QR)를 열고 비밀번호 = 보낸 날짜 8자리를 입력해야 문서를 볼 수 있어요. 받는 사람에게만 보내 주세요.
+          받는 분은 링크(또는 출력물 QR)를 열고 비밀번호 = {passcodeHint(doc)}를 입력해야 문서를 볼 수 있어요. 받는 사람에게만 보내 주세요.
         </p>
       </div>
     </div>
@@ -836,7 +844,7 @@ function Editor({
     run(async () => {
       if (!doc) return;
       const ok = window.confirm(
-        `발송하면 링크와 QR이 만들어지고, 이후에는 내용을 고칠 수 없어요(고치려면 새 버전).\n메일이나 문자는 보내지 않아요. 링크를 직접 전달해 주세요.\n\n받는 분은 열람 비밀번호 = 보낸 날짜 8자리(오늘 보내면 ${todayKst().replace(/-/g, "")})를 입력해야 열 수 있어요.\n\n발송할까요?`,
+        `발송하면 링크와 QR이 만들어지고, 이후에는 내용을 고칠 수 없어요(고치려면 새 버전).\n메일이나 문자는 보내지 않아요. 링크를 직접 전달해 주세요.\n\n받는 분은 열람 비밀번호 = ${passcodeKind({ kind: form.kind, sent_at: null, issue_date: form.issue_date, recipient_business_number: form.recipient_business_number }) === "business" ? `사업자등록번호 10자리(${businessDigits(form.recipient_business_number)})` : `보낸 날짜 8자리(오늘 보내면 ${todayKst().replace(/-/g, "")})`}를 입력해야 열 수 있어요.\n\n발송할까요?`,
       );
       if (!ok) return;
       const saved = await saveDraft(toInput(form, doc.id));
@@ -856,7 +864,7 @@ function Editor({
     run(async () => {
       if (!url || !doc) return;
       const code = documentPasscode(doc);
-      await navigator.clipboard.writeText(shareMessage(doc.kind, url, code));
+      await navigator.clipboard.writeText(shareMessage(doc, url));
       toast(`링크와 열람 비밀번호(${code})를 복사했어요.`);
     });
 
@@ -1067,6 +1075,24 @@ function Editor({
                   연락처
                   <input className="adm-input" value={form.recipient_phone} maxLength={40} onChange={(e) => set("recipient_phone", e.target.value)} />
                 </label>
+                {form.kind === "quote" && (
+                  <label className="adm-span-2">
+                    사업자등록번호
+                    <input
+                      className="adm-input"
+                      value={form.recipient_business_number}
+                      maxLength={20}
+                      inputMode="numeric"
+                      placeholder="000-00-00000"
+                      onChange={(e) => set("recipient_business_number", e.target.value)}
+                    />
+                    <span className="adm-muted">
+                      {businessDigits(form.recipient_business_number)
+                        ? "열람 비밀번호가 이 사업자등록번호 10자리가 돼요."
+                        : "입력하면 열람 비밀번호가 사업자등록번호가 돼요. 비워 두면 보낸 날짜 8자리예요."}
+                    </span>
+                  </label>
+                )}
                 {form.kind === "contract" && (
                   <label className="adm-span-2">
                     주소

@@ -185,7 +185,7 @@ export async function unlockDocument(token: string, _prev: UnlockState, form: Fo
   const ipHash = hashIp(clientIp(h) ?? "unknown")!;
   if ((await passcodeFailures(repo, doc.id, ipHash)) >= GATE_LIMIT.attempts) return { error: TOO_MANY };
 
-  const code = String(form.get("code") ?? "").replace(/\D/g, "").slice(0, 8);
+  const code = String(form.get("code") ?? "").replace(/\D/g, "").slice(0, 10);
   if (!passcodeMatches(code, documentPasscode(doc))) {
     await repo.addEvent({
       document_id: doc.id,
