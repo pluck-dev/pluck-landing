@@ -495,6 +495,8 @@ a.adm-kpi:hover {
 
 /* Tables */
 .adm-table-wrap {
+  /* 안쪽 sr-only(absolute)가 스크롤 상자 밖 문서를 넓히지 않게 */
+  position: relative;
   overflow-x: auto;
   border-radius: 12px;
   background: #fff;
@@ -1227,6 +1229,28 @@ a.adm-kpi:hover {
   grid-area: tools;
   display: grid;
   align-content: start;
+}
+.adm-doc-item > * {
+  min-width: 0;
+}
+/* 휴대폰: 수량·단위·단가 한 줄, 금액은 아래 줄 → 행이 화면 밖으로 밀리지 않게 */
+@media (max-width: 640px) {
+  .adm-doc-item {
+    grid-template-columns: 56px 52px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name name name tools"
+      "desc desc desc tools"
+      "qty unit price tools"
+      "amount amount amount tools";
+    padding: 8px;
+  }
+  /* 좁은 폭에선 설명이 두세 줄로 접히니 내용만큼 늘어나게(지원 안 하는 브라우저는 2줄 높이) */
+  .adm-doc-item textarea.adm-doc-item-desc {
+    height: auto;
+    min-height: 62px;
+    field-sizing: content;
+    max-height: 180px;
+  }
 }
 .adm-doc-totals {
   display: grid;
