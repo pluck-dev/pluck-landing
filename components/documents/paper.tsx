@@ -11,6 +11,7 @@ import type {
   SelectedOption,
 } from "@/lib/supabase/types";
 import {
+  bankAccountText,
   documentNumber,
   formatNumber,
   formatWon,
@@ -425,6 +426,12 @@ function ProviderTable({ provider, seal }: { provider: DocumentProvider; seal: s
           <th scope="row">이메일</th>
           <td>{provider.email}</td>
         </tr>
+        {bankAccountText(provider) && (
+          <tr>
+            <th scope="row">입금 계좌</th>
+            <td>{bankAccountText(provider)}</td>
+          </tr>
+        )}
       </tbody>
     </table>
   );
@@ -455,6 +462,12 @@ function ContractTop({ doc, provider }: { doc: PaperDoc; provider: DocumentProvi
               <strong>{koreanAmount(doc.total)}</strong> (₩{formatNumber(doc.total)}, 부가세 포함)
             </td>
           </tr>
+          {bankAccountText(provider) && (
+            <tr>
+              <th scope="row">입금 계좌</th>
+              <td>{bankAccountText(provider)}</td>
+            </tr>
+          )}
           <tr>
             <th scope="row">계약 기간</th>
             <td>{term}</td>

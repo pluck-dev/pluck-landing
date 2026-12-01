@@ -12,6 +12,7 @@ import { SignaturePad, type SignaturePadHandle } from "@/components/documents/si
 import {
   addDays,
   autoPaymentTerms,
+  bankAccountText,
   computeTotals,
   DEFAULT_PROVIDER,
   documentNumber,
@@ -27,10 +28,13 @@ import {
   PAYMENT_PLAN_LABELS,
   PAYMENT_TERMS,
   planOf,
+  PROVIDER_FILE_KINDS,
+  PROVIDER_FILE_LABELS,
   shareMessage,
   statusLabel,
   todayKst,
   type PaymentPlan,
+  type ProviderFileKind,
 } from "@/lib/documents/format";
 import {
   ANNEX_MAX,
@@ -72,6 +76,7 @@ import {
   newVersion,
   proposeDocumentRevision,
   saveDraft,
+  saveProviderFile,
   saveSeal,
   saveSettings,
   sendDocument,
@@ -525,6 +530,7 @@ function templateFor(form: Form, settings: DocumentSettingsRow) {
     court: form.court,
     termStart: form.term_start || null,
     termEnd: form.term_end || null,
+    bankAccount: bankAccountText(settings),
   });
 }
 
@@ -601,8 +607,18 @@ function providerFrom(settings: DocumentSettingsRow): DocumentProvider {
     phone: settings.phone,
     address: settings.address,
     business_number: settings.business_number,
+    // Same as the server's providerFromSettings (0011): empty → not in the snapshot.
+    ...(settings.bank_name ? { bank_name: settings.bank_name } : {}),
+    ...(settings.bank_account ? { bank_account: settings.bank_account } : {}),
+    ...(settings.bank_holder ? { bank_holder: settings.bank_holder } : {}),
   };
 }
+
+const providerFileUrl = (kind: ProviderFileKind, inline = false) =>
+  `/api/documents/provider-files/${kind}${inline ? "?inline" : ""}`;
+
+const providerFilePath = (settings: DocumentSettingsRow, kind: ProviderFileKind) =>
+  kind === "business-cert" ? settings.business_cert_path : settings.bankbook_path;
 
 function paperFromForm(form: Form, doc: DocumentRow | null, all: DocumentRow[]): PaperDoc {
   // A sent/signed document shows exactly what was stored (frozen), never the form.
@@ -1373,7 +1389,7 @@ function Editor({
             {doc!.kind === "contract" && (
               <RevisionsCard doc={doc!} revisions={detail.data?.revisions ?? []} loading={detail.isPending} />
             )}
-            <DocumentInfo doc={doc!} url={url} detail={detail.data} />
+            <DocumentInfo doc={doc!} url={url} detail={detail.data} settings={settings} />
           </div>
         )}
 
@@ -1728,9 +1744,11 @@ function DocumentInfo({
   doc,
   url,
   detail,
+  settings,
 }: {
   doc: DocumentRow;
   url: string | null;
+  settings: DocumentSettingsRow;
   detail?: { audit: { id: string; role: string; signer_name: string; signer_title: string; signed_at: string; ip: string | null; user_agent: string | null; content_hash: string }[]; events: { id: string; created_at: string; kind: string; detail: unknown }[] };
 }) {
   const eventLabels: Record<string, string> = {
@@ -1751,8 +1769,11 @@ function DocumentInfo({
     withdraw: "문구 수정 취소",
   };
   const eventLabel = (e: { kind: string; detail: unknown }) => {
-    const d = (e.detail ?? {}) as { reason?: string; action?: string; by?: string; seq?: number };
+    const d = (e.detail ?? {}) as { reason?: string; action?: string; by?: string; seq?: number; file?: string };
     if (e.kind === "sign_failed" && d.reason === "passcode") return eventLabels.passcode;
+    if (e.kind === "view" && d.file && d.file in PROVIDER_FILE_LABELS) {
+      return `${PROVIDER_FILE_LABELS[d.file as ProviderFileKind]} 받음`;
+    }
     if (e.kind === "revision" && d.action) {
       return `${d.by === "client" ? "고객" : "플럭"} ${revisionLabels[d.action] ?? eventLabels.revision}${d.seq ? ` (${d.seq}번)` : ""}`;
     }
@@ -1763,6 +1784,23 @@ function DocumentInfo({
       {url && (
         <Section title="고객에게 보낼 링크">
           <SharePanel doc={doc} url={url} />
+        </Section>
+      )}
+      {url && (
+        <Section title="고객이 받는 파일">
+          {PROVIDER_FILE_KINDS.some((k) => providerFilePath(settings, k)) ? (
+            <div className="adm-pair" data-testid="admin-provider-files">
+              {PROVIDER_FILE_KINDS.filter((k) => providerFilePath(settings, k)).map((k) => (
+                <a key={k} className="adm-btn adm-btn-sm" href={providerFileUrl(k)} download>
+                  {PROVIDER_FILE_LABELS[k]} 받기
+                </a>
+              ))}
+            </div>
+          ) : null}
+          <p className="adm-footnote">
+            고객 링크에도 같은 버튼이 보여요(비밀번호 확인 뒤, 인쇄본엔 없음). 지금 설정에 올린 파일이 나가요.{" "}
+            <AdminLink href="/admin/documents/settings">설정에서 바꾸기</AdminLink>
+          </p>
         </Section>
       )}
       {doc.selected_option && (
@@ -2110,6 +2148,9 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
                   warranty_months: v("warranty_months"),
                   court: v("court"),
                   quote_valid_days: v("quote_valid_days"),
+                  bank_name: v("bank_name"),
+                  bank_account: v("bank_account"),
+                  bank_holder: v("bank_holder"),
                 });
                 if (!r.ok) throw new Error(r.error);
                 await refresh();
@@ -2149,6 +2190,25 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
               <input name="address" className="adm-input" defaultValue={settings.address} maxLength={200} />
             </label>
             <label>
+              입금 은행
+              <input name="bank_name" className="adm-input" defaultValue={settings.bank_name} placeholder="예: 카카오뱅크" maxLength={40} />
+            </label>
+            <label>
+              계좌번호
+              <input
+                name="bank_account"
+                className="adm-input"
+                defaultValue={settings.bank_account}
+                placeholder="000-0000-0000"
+                inputMode="numeric"
+                maxLength={40}
+              />
+            </label>
+            <label>
+              예금주
+              <input name="bank_holder" className="adm-input" defaultValue={settings.bank_holder} placeholder="예: 플럭(PLUCK) 심재형" maxLength={60} />
+            </label>
+            <label>
               기본 선금 비율 (%, 견적 없이 만드는 계약서)
               <input name="deposit_percent" className="adm-input" defaultValue={settings.deposit_percent} inputMode="numeric" />
             </label>
@@ -2173,6 +2233,23 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
           {!settings.business_number && (
             <p className="adm-footnote">사업자등록번호가 비어 있으면 문서의 해당 칸이 빈칸으로 나가요.</p>
           )}
+          <p className="adm-footnote">
+            입금 계좌(은행·계좌번호)를 넣으면 견적서 공급자 칸과 계약서 개요에 &lsquo;입금 계좌&rsquo;로 찍히고, 새로 만드는 계약서 제6조에 계좌가
+            적혀요. 발송할 때 문서마다 복사돼서, 나중에 바꿔도 이미 보낸 문서는 그대로예요.
+          </p>
+        </Section>
+
+        <Section title="사업자등록증 · 통장 사본">
+          <div className="adm-stack">
+            {PROVIDER_FILE_KINDS.map((k) => (
+              <ProviderFileRow key={k} kind={k} path={providerFilePath(settings, k)} busy={busy} run={run} refresh={refresh} />
+            ))}
+            <p className="adm-footnote">
+              PDF·PNG·JPG, 4MB 이하. 고객이 문서 링크에서 비밀번호를 넣은 뒤 &lsquo;사업자등록증 받기&rsquo;·&lsquo;통장 사본 받기&rsquo;로 내려받아요
+              (인쇄·PDF 에는 안 나와요). 문서마다 복사하지 않고 항상 지금 올린 파일이 나가요. 개인사업자 사업자등록증명에 주민등록번호가 보이면 뒷자리를
+              가린 파일을 올려 주세요.
+            </p>
+          </div>
         </Section>
 
         <Section title="도장 / 서명">
@@ -2228,6 +2305,83 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
         </Section>
       </div>
     </>
+  );
+}
+
+/** One provider file (사업자등록증 / 통장 사본): preview, replace, remove. */
+function ProviderFileRow({
+  kind,
+  path,
+  busy,
+  run,
+  refresh,
+}: {
+  kind: ProviderFileKind;
+  path: string | null;
+  busy: boolean;
+  run: (fn: () => Promise<void>) => void;
+  refresh: () => Promise<void>;
+}) {
+  const { toast } = useAdmin();
+  const label = PROVIDER_FILE_LABELS[kind];
+  const isImage = Boolean(path && /\.(png|jpg)$/.test(path));
+  const save = (file: File | null) =>
+    run(async () => {
+      let data: FormData | null = null;
+      if (file) {
+        if (file.size > 4 * 1024 * 1024) throw new Error(`${label} 파일은 4MB 이하여야 해요.`);
+        data = new FormData();
+        data.set("file", file);
+      }
+      const r = await saveProviderFile(kind, data);
+      if (!r.ok) throw new Error(r.error);
+      await refresh();
+      toast(file ? `${label}을(를) 올렸어요.` : `${label}을(를) 지웠어요. 고객 링크에서 버튼이 사라져요.`);
+    });
+  return (
+    <div className="adm-doc-file" data-testid={`provider-file-${kind}`}>
+      <div className="adm-doc-file-head">
+        <strong>{label}</strong>
+        <span className="adm-muted">{path ? (isImage ? "이미지" : "PDF") : "없음"}</span>
+      </div>
+      {path && isImage && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="adm-doc-file-preview" src={providerFileUrl(kind, true) + `&v=${encodeURIComponent(path)}`} alt={`${label} 미리보기`} />
+      )}
+      <div className="adm-pair">
+        {path && (
+          <a className="adm-btn adm-btn-sm" href={providerFileUrl(kind, true) + `&v=${encodeURIComponent(path)}`} target="_blank" rel="noreferrer">
+            열어 보기
+          </a>
+        )}
+        <label className="adm-btn adm-btn-sm">
+          {path ? "바꾸기" : "올리기"}
+          <input
+            type="file"
+            accept="application/pdf,image/png,image/jpeg"
+            hidden
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) save(file);
+            }}
+          />
+        </label>
+        {path && (
+          <button
+            type="button"
+            className="adm-btn adm-btn-sm"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(`${label}을(를) 지울까요? 고객 링크에서도 바로 사라져요.`)) save(null);
+            }}
+          >
+            지우기
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

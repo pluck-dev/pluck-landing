@@ -452,7 +452,7 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - probe.mjs <url> motion|reduce <prefix> (10개 연출 순회), desk.mjs(1440 휠·클릭·mousedown), sign.mjs(서명 이벤트 타임라인), replay.mjs(재방문 봉투·reduce 영상 탭), rec.mjs(터치 점 표시 녹화 → ffmpeg mp4). 결과·진단: discord-codex-bridge data/outputs/1526768620972019765/2026-11-13T07-18-57-411Z/diagnosis.md.
 - 확인 못 함: 실제 삼성 설정·진동·소리 체감, 삼성 인터넷·카카오 인앱·iOS 의 pan-down/길게 누르기 차이, 실제 서버 성공 후 봉투.
 
-# 견적서·계약서(documents): 0005/0006/0007 마이그레이션, 계약서 문구 수정 제안·확인(document_revisions), /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 계약서 에디터(Tiptap↔light markdown), 별첨, 복사 작성, 안별 견적(A안/B안 quote_options), 서버 PDF(@sparticuz/chromium), 픽스처 e2e
+# 견적서·계약서(documents): 0005/0006/0007 마이그레이션, 계약서 문구 수정 제안·확인(document_revisions), /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 계약서 에디터(Tiptap↔light markdown), 별첨, 복사 작성, 안별 견적(A안/B안 quote_options), 서버 PDF(@sparticuz/chromium), 픽스처 e2e, 입금 계좌·사업자등록증·통장 사본(0011)
 
 ## 구조와 WHY (2026-11-30, 오너: "견적서·계약서 작성, QR 열람, 서명, 프린트")
 - 테이블: documents / document_signatures(감사 기록, admin 은 select·insert 만) / document_events(열람·서명·PDF 기록 = 레이트 리밋 기준) / document_settings(1행: 공급자 정보·도장 경로·기본 선금%/하자보수/법원) / document_counters. 기존 테이블은 안 건드림 → activity_log.entity 에 'document' 를 추가하지 않고 document_events 로 따로 기록.
@@ -536,6 +536,15 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - 로컬 PG17(C:\Program Files\PostgreSQL\17) 에 stub(auth.jwt, storage, extensions.pgcrypto) 깔고 0001~0005 를 두 번 돌려 idempotent·트리거·RLS 를 검사했다(C:\Temp\pluck-docs\stub.sql, t.sql).
 - e2e-gate.mjs(같은 폴더) = 결제 조건 자동/선택 → 발송 다이얼로그 비밀번호·복사 → 100% 계약서 조항 → 게이트 HTML 누출 검사 → 오답·레이트 리밋 → 쿠키 속성·새로고침 → /pdf 쿠키/위조/티켓. Next 16 은 레포당 dev 서버 1개만 허용(두 번째는 'Another next dev server is already running' 으로 종료). 클립보드는 Windows 에서 
  으로 읽힘, context.cookies(url) 은 path 가 맞는 URL 을 줘야 path 스코프 쿠키가 보임.
+
+## 입금 계좌 + 사업자등록증·통장 사본 (0011, 2026-12-01, 오너: "계약서에는 돈 어디로 받을지도… 상대방이 열면 사업자등록증과 통장 사본을 다운받기")
+- document_settings.bank_name/bank_account/bank_holder(''=미설정) + business_cert_path/bankbook_path(document-files 버킷 provider/<kind>-<ts>.<pdf|png|jpg>, DB check 가 경로 모양 강제). 0011 은 버킷을 PNG 1MB → PNG/JPEG/PDF 5MB 로 넓힘(drop 없음, update storage.buckets 만).
+- **계좌는 스냅샷, 파일은 스냅샷 아님**(의도): 계좌는 providerFromSettings → 발송 때 documents.provider 에 들어가 보낸 문서는 보낸 계좌 그대로. 빈 값은 스냅샷에 아예 안 넣음 + canonicalContent 도 값 있을 때만 → 0011 이전 문서 해시·출력 불변(옛 스냅샷엔 '입금 계좌' 줄 없음). 파일은 /d/<token>/files/<kind> 가 **항상 지금 설정 파일**을 줌(통장 바꾸면 옛 링크도 새 파일). 지우면 버튼·라우트(404) 바로 사라짐. Storage 옛 파일은 안 지움.
+- 출력: bankAccountText(format.ts) "OO은행 123-456-789, 예금주 X"(은행+번호 둘 다 있어야 표시). 견적서 = 공급자 표 마지막 줄, 계약서 = 개요표 계약 금액 아래. 계약서 제6조는 **새로 만들 때/템플릿 다시 넣기 때만** 계좌 문장(이미 만든 본문은 안 바뀜) — 템플릿이 설정 문자열의 \ * 를 이스케이프하고 줄바꿈을 지움(normalizeRich 무손실, 테스트 C:\Temp\pluck-docs5ank-test.mts 32개, jiti).
+- 다운로드 라우트 규칙 = /pdf 와 같음: TOKEN 정규식, draft 404, 게이트 쿠키 없으면 303 /d/<token>(쿠키 path=/d/<token> 라서 /files 도 포함). **무효 문서도 허용**(계좌·등록증은 문서와 무관, 무효 안내는 이미 화면에 있음). 레이트 리밋·기록 = 'view' kind + detail.file(새 kind 없음 → 0007 kind_check_v2 그대로), 관리자 기록엔 "통장 사본 받음". Discord 없음. 응답: content-type 은 경로 확장자, Content-Disposition attachment + filename*=UTF-8''플럭_사업자등록증.pdf(ASCII 폴백 pluck-business-registration.pdf), private no-store, noindex, nosniff.
+- 업로드 = 서버 액션 saveProviderFile(FormData, getAdmin 재검사), 형식은 이름·mime 이 아니라 **매직 바이트**(%PDF- / PNG+IHDR / FFD8FF). **한도 4MB**(오너 요청은 5MB 였지만 Vercel 함수 요청 본문 상한 4.5MB) → next.config experimental.serverActions.bodySizeLimit "4.5mb"(기본 1MB, 모든 액션에 적용됨). 관리자 미리보기·문서 화면 버튼 = /api/documents/provider-files/<kind>(?inline), 기록 안 함.
+- 0011 미적용 상태에서 배포되면: 설정 읽기는 normalizeSettings 로 빈 값(화면 정상), 설정 저장·파일 올리기는 "0011 을 먼저 적용" 안내로 실패. 버킷 mime 제한 때문에 0011 전엔 PDF/JPG 업로드가 Storage 에서 거부됨.
+- 확인: C:\Temp\pluck-docs5 — setup.sh <db>(0001~0010 + 0011 두 번), t11.sql(길이·경로 check), e2e11.mjs(픽스처 62개: 가짜 PDF 거부, 확장자 속인 PNG 는 png 로 저장, 계좌 전/후 스냅샷, 제6조 문장, 템플릿 다시 넣기 왕복, 게이트 303·다른 문서 쿠키 303, 다운로드 헤더·바이트, 인쇄/서버 PDF 에 계좌 있고 버튼 없음, 360/390 넘침 0, 무효 후 다운로드, 파일 삭제 후 404), out/ 스크린샷·PDF. 개인사업자 사업자등록증(명)에 주민번호가 보이면 뒷자리 가린 파일을 올리라고 설정 화면에 적어 둠.
 
 ## 문서 링크 미리보기(카톡·SNS) — 2026-11-30
 - /d/[token] 의 generateMetadata 가 종류(견적서/계약서)만 드러내는 OG 카드를 준다(public/og/{quote,contract,document}.png, 1200x630). 제목·고객·번호·금액은 게이트 뒤라 미리보기에 절대 넣지 않는다. draft·없는 토큰은 중립 "문서" 카드.

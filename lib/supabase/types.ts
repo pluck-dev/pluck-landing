@@ -328,6 +328,10 @@ export type DocumentProvider = {
   phone: string;
   address: string;
   business_number: string;
+  /** 0011 입금 계좌. Absent in snapshots of documents sent before 0011 (= no account printed). */
+  bank_name?: string;
+  bank_account?: string;
+  bank_holder?: string;
 };
 
 export type DocumentRow = {
@@ -392,6 +396,12 @@ export type DocumentSettingsRow = DocumentProvider & {
   warranty_months: number;
   court: string;
   quote_valid_days: number;
+  /** 0011: 입금 계좌 ('' until set) + 사업자등록증·통장 사본 paths in document-files. */
+  bank_name: string;
+  bank_account: string;
+  bank_holder: string;
+  business_cert_path: string | null;
+  bankbook_path: string | null;
 };
 
 export type DocumentSignatureRow = {

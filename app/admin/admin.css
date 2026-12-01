@@ -1865,6 +1865,29 @@ a.adm-kpi:hover {
   max-height: 100px;
   object-fit: contain;
 }
+/* 사업자등록증 · 통장 사본 rows (document settings, 0011) */
+.adm-doc-file {
+  display: grid;
+  gap: var(--adm-s-2);
+  padding: var(--adm-s-3);
+  border: 1px solid var(--adm-border);
+  border-radius: var(--adm-r-md);
+  min-width: 0;
+}
+.adm-doc-file-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--adm-s-2);
+}
+.adm-doc-file-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  justify-self: start;
+  border-radius: var(--adm-r-sm);
+  background: var(--adm-surface-2);
+}
 /* signature pad (components/documents) inside admin: same tool buttons as .adm-btn-sm */
 .adm .sigpad-tools button {
   min-height: var(--adm-h-sm);

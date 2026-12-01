@@ -18,6 +18,8 @@ export type ContractTemplateInput = {
   court: string;
   termStart: string | null;
   termEnd: string | null;
+  /** 0011 입금 계좌 (bankAccountText): named in 제6조 when set. */
+  bankAccount?: string;
 };
 
 export const CONTRACT_TEMPLATE_NOTE =
@@ -37,7 +39,10 @@ export function contractTemplate(input: ContractTemplateInput) {
       : "계약 체결일부터 양 당사자가 별도로 합의한 일정(견적 내역 또는 일정표)에 따른 납품일까지로 한다";
 
   const amountLine = `1. 계약 금액은 ${koreanAmount(input.total)}(${formatWon(input.total)}, 부가가치세 포함)으로 한다.`;
-  const account = "\"을\"이 지정한 계좌로 지급하며, \"을\"은 대금을 받을 때 세금계산서(또는 현금영수증)를 발행한다.";
+  // Settings text inside a light-markdown line: escape the inline markers (rich.ts) so a
+  // stray * or \ can't turn into bold or vanish on the editor round trip.
+  const bank = (input.bankAccount ?? "").replace(/[\r\n\t]+/g, " ").trim().replace(/[\\*]/g, "\\$&");
+  const account = `${bank ? `"을"의 계좌(${bank})로` : `"을"이 지정한 계좌로`} 지급하며, "을"은 대금을 받을 때 세금계산서(또는 현금영수증)를 발행한다.`;
   const payment =
     deposit >= 100
       ? [

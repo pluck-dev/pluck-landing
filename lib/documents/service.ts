@@ -11,7 +11,7 @@ import type {
 } from "@/lib/supabase/types";
 import { SITE_URL } from "@/lib/site";
 import type { PaperSignature } from "@/components/documents/paper";
-import { DEFAULT_PROVIDER, documentNumber, formatWon, kindLabels, statusLabel } from "./format";
+import { DEFAULT_PROVIDER, documentNumber, formatWon, kindLabels, statusLabel, type ProviderFileKind } from "./format";
 import { effectiveTotals, isMultiOption, listTotalLabel, optionsOf } from "./options";
 import type { DocRepo } from "./repo";
 
@@ -106,6 +106,10 @@ export function canonicalContent(doc: DocumentRow, provider: DocumentProvider) {
       phone: provider.phone,
       address: provider.address,
       business_number: provider.business_number,
+      // 0011 입금 계좌: only when printed, so documents without one hash exactly as before.
+      bank_name: provider.bank_name || undefined,
+      bank_account: provider.bank_account || undefined,
+      bank_holder: provider.bank_holder || undefined,
     },
   };
 }
@@ -138,7 +142,62 @@ export function providerFromSettings(settings: DocumentSettingsRow): DocumentPro
     phone: settings.phone || DEFAULT_PROVIDER.phone,
     address: settings.address,
     business_number: settings.business_number,
+    // 0011: frozen into documents.provider at send. Empty strings stay out of the snapshot.
+    ...(settings.bank_name ? { bank_name: settings.bank_name } : {}),
+    ...(settings.bank_account ? { bank_account: settings.bank_account } : {}),
+    ...(settings.bank_holder ? { bank_holder: settings.bank_holder } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// 사업자등록증·통장 사본 (0011): PDF / PNG / JPEG ≤ 4MB, checked by magic bytes.
+// 4MB, not 5: Vercel functions reject request bodies over 4.5MB (multipart overhead included).
+// ---------------------------------------------------------------------------
+
+export const PROVIDER_FILE_MAX_BYTES = 4 * 1024 * 1024;
+
+export const PROVIDER_FILE_TYPES = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+} as const;
+export type ProviderFileExt = keyof typeof PROVIDER_FILE_TYPES;
+
+/** File type from the first bytes (never from the name or the browser's mime). */
+export function sniffProviderFile(bytes: Buffer): ProviderFileExt | null {
+  if (bytes.length >= 5 && bytes.toString("latin1", 0, 5) === "%PDF-") return "pdf";
+  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(PNG_MAGIC) && bytes.toString("ascii", 12, 16) === "IHDR") return "png";
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpg";
+  return null;
+}
+
+/** provider/business-cert-<ts>.pdf → "pdf" (the 0011 path check allows only these three). */
+export function providerFileExt(filePath: string): ProviderFileExt | null {
+  const m = filePath.match(/\.(pdf|png|jpg)$/);
+  return m ? (m[1] as ProviderFileExt) : null;
+}
+
+const PROVIDER_FILE_NAMES: Record<ProviderFileKind, { ko: string; ascii: string }> = {
+  "business-cert": { ko: "플럭_사업자등록증", ascii: "pluck-business-registration" },
+  bankbook: { ko: "플럭_통장사본", ascii: "pluck-bankbook" },
+};
+
+/**
+ * The stored file as a download: right content-type from the path, Korean file name via
+ * RFC 5987 filename* (ASCII fallback for old clients), never cached or indexed.
+ */
+export function providerFileResponse(bytes: Buffer, kind: ProviderFileKind, ext: ProviderFileExt) {
+  const name = PROVIDER_FILE_NAMES[kind];
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "content-type": PROVIDER_FILE_TYPES[ext],
+      "content-length": String(bytes.length),
+      "content-disposition": `attachment; filename="${name.ascii}.${ext}"; filename*=UTF-8''${encodeURIComponent(`${name.ko}.${ext}`)}`,
+      "cache-control": "private, no-store",
+      "x-robots-tag": "noindex, nofollow",
+      "x-content-type-options": "nosniff",
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------

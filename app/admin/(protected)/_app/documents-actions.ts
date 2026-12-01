@@ -6,13 +6,17 @@ import { getAdmin } from "@/lib/crm/auth";
 import {
   addDays,
   autoDepositPercent,
+  bankAccountText,
   autoPaymentTerms,
   computeTotals,
   depositFromTerms,
   itemAmount,
   planDeposit,
   planOf,
+  PROVIDER_FILE_KINDS,
+  PROVIDER_FILE_LABELS,
   todayKst,
+  type ProviderFileKind,
 } from "@/lib/documents/format";
 import {
   ANNEX_MAX,
@@ -42,7 +46,10 @@ import {
   pngDataUrl,
   providerFromSettings,
   providerOf,
+  PROVIDER_FILE_MAX_BYTES,
+  PROVIDER_FILE_TYPES,
   publicUrl,
+  sniffProviderFile,
 } from "@/lib/documents/service";
 import { contractTemplate } from "@/lib/documents/template";
 import type {
@@ -75,6 +82,9 @@ function failure(error: unknown): Fail {
   const message = error instanceof Error ? error.message : "처리하지 못했어요.";
   if (/content can no longer change|is signed|is void|already sent|frozen/i.test(message)) {
     return { ok: false, error: "발송·서명된 문서는 내용을 바꿀 수 없어요. '새 버전 만들기'를 써 주세요." };
+  }
+  if (/bank_|business_cert_path|bankbook_path/.test(message) && /column|schema cache/i.test(message)) {
+    return { ok: false, error: "입금 계좌·파일 칸이 아직 없어요. supabase/migrations/0011_document_payment_account.sql 을 먼저 적용해 주세요." };
   }
   return { ok: false, error: message };
 }
@@ -412,6 +422,7 @@ export async function contractFromQuote(
         court: options.court,
         termStart: null,
         termEnd: null,
+        bankAccount: bankAccountText(provider),
       }),
     });
     return { ok: true, doc };
@@ -550,6 +561,15 @@ const settingsSchema = z.object({
   warranty_months: z.coerce.number().int().min(0).max(60),
   court: z.string().trim().min(1).max(40),
   quote_valid_days: z.coerce.number().int().min(1).max(365),
+  // 0011 입금 계좌 (all three optional; printed only when bank + number are set).
+  bank_name: z.string().trim().max(40, "은행 이름은 40자까지예요.").default(""),
+  bank_account: z
+    .string()
+    .trim()
+    .max(40)
+    .refine((v) => v === "" || /^[0-9][0-9 -]{4,38}[0-9]$/.test(v), "계좌번호는 숫자와 하이픈(-)으로 적어 주세요.")
+    .default(""),
+  bank_holder: z.string().trim().max(60, "예금주는 60자까지예요.").default(""),
 });
 
 export type SettingsInput = z.input<typeof settingsSchema>;
@@ -581,6 +601,38 @@ export async function saveSeal(dataUrl: string | null): Promise<Ok<{ settings: D
     const filePath = `provider/seal-${Date.now()}.png`;
     await repo.putFile(filePath, png.bytes);
     return { ok: true, settings: await repo.saveSettings({ signature_path: filePath }) };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+const FILE_PATH_KEY = { "business-cert": "business_cert_path", bankbook: "bankbook_path" } as const;
+
+/**
+ * 플럭 사업자등록증·통장 사본 (0011): PDF / PNG / JPEG ≤ 4MB, type from the magic bytes.
+ * A new upload gets a new path (provider/<kind>-<ts>.<ext>); file = null removes it from the
+ * public page. Old files stay in Storage (never served once the path is replaced).
+ */
+export async function saveProviderFile(
+  kind: ProviderFileKind,
+  data: FormData | null,
+): Promise<Ok<{ settings: DocumentSettingsRow }> | Fail> {
+  try {
+    const { repo } = await context();
+    if (!PROVIDER_FILE_KINDS.includes(kind)) return { ok: false, error: "알 수 없는 파일 종류예요." };
+    const key = FILE_PATH_KEY[kind];
+    if (data === null) return { ok: true, settings: await repo.saveSettings({ [key]: null }) };
+    const file = data.get("file");
+    if (!(file instanceof File) || file.size === 0) return { ok: false, error: "파일을 골라 주세요." };
+    if (file.size > PROVIDER_FILE_MAX_BYTES) {
+      return { ok: false, error: `${PROVIDER_FILE_LABELS[kind]} 파일은 ${PROVIDER_FILE_MAX_BYTES / 1024 / 1024}MB 이하여야 해요.` };
+    }
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const ext = sniffProviderFile(bytes);
+    if (!ext) return { ok: false, error: "PDF, PNG, JPG 파일만 올릴 수 있어요." };
+    const filePath = `provider/${kind}-${Date.now()}.${ext}`;
+    await repo.putFile(filePath, bytes, PROVIDER_FILE_TYPES[ext]);
+    return { ok: true, settings: await repo.saveSettings({ [key]: filePath }) };
   } catch (error) {
     return failure(error);
   }

@@ -45,6 +45,26 @@ export const DEFAULT_PROVIDER: DocumentProvider = {
   business_number: "",
 };
 
+/**
+ * 입금 계좌 as printed (paper) and written into 제6조: "OO은행 123-456-789, 예금주 플럭(PLUCK)".
+ * "" when the bank or the number is missing (old snapshots have neither → nothing printed).
+ */
+export function bankAccountText(p: Pick<DocumentProvider, "bank_name" | "bank_account" | "bank_holder"> | null | undefined) {
+  const bank = p?.bank_name?.trim() ?? "";
+  const account = p?.bank_account?.trim() ?? "";
+  if (!bank || !account) return "";
+  const holder = p?.bank_holder?.trim() ?? "";
+  return holder ? `${bank} ${account}, 예금주 ${holder}` : `${bank} ${account}`;
+}
+
+/** 플럭 사업자등록증·통장 사본 (document settings files, downloadable from /d/[token]). */
+export const PROVIDER_FILE_KINDS = ["business-cert", "bankbook"] as const;
+export type ProviderFileKind = (typeof PROVIDER_FILE_KINDS)[number];
+export const PROVIDER_FILE_LABELS: Record<ProviderFileKind, string> = {
+  "business-cert": "사업자등록증",
+  bankbook: "통장 사본",
+};
+
 const won = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
 
 export function formatNumber(n: number) {

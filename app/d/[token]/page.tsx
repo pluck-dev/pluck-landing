@@ -199,6 +199,17 @@ export default async function DocumentPage({ params, searchParams }: Props) {
           <a className="button button-ghost docv-btn" href={`/d/${doc.public_token}/pdf`} download>
             PDF 다운로드
           </a>
+          {/* 0011: current settings files, after the gate only (this page), never printed. */}
+          {settings.business_cert_path && (
+            <a className="button button-ghost docv-btn" href={`/d/${doc.public_token}/files/business-cert`} download>
+              사업자등록증 받기
+            </a>
+          )}
+          {settings.bankbook_path && (
+            <a className="button button-ghost docv-btn" href={`/d/${doc.public_token}/files/bankbook`} download>
+              통장 사본 받기
+            </a>
+          )}
           <PrintButton />
           {revisable && !pendingRevision && (
             <RevisionEditorButton

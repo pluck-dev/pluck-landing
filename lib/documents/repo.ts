@@ -73,7 +73,8 @@ export interface DocRepo {
   addEvent(event: EventInsert): Promise<void>;
   countEvents(ipHash: string, kinds: DocumentEventKind[], sinceIso: string, filter?: EventFilter): Promise<number>;
   events(documentId: string): Promise<DocumentEventRow[]>;
-  putFile(filePath: string, bytes: Buffer): Promise<void>;
+  /** Upload a new file (never overwrites). contentType defaults to PNG (signatures, seals). */
+  putFile(filePath: string, bytes: Buffer, contentType?: string): Promise<void>;
   getFile(filePath: string): Promise<Buffer | null>;
   /** 0007 문구 수정 history, oldest first. [] when the table doesn't exist yet. */
   revisions(documentId: string): Promise<DocumentRevisionRow[]>;
@@ -97,7 +98,24 @@ const DEFAULT_SETTINGS: DocumentSettingsRow = {
   warranty_months: 3,
   court: "서울중앙지방법원",
   quote_valid_days: 30,
+  bank_name: "",
+  bank_account: "",
+  bank_holder: "",
+  business_cert_path: null,
+  bankbook_path: null,
 };
+
+/** 0011 columns are absent before the migration (and in older fixture files) → empty. */
+function normalizeSettings(row: DocumentSettingsRow): DocumentSettingsRow {
+  return {
+    ...row,
+    bank_name: row.bank_name ?? "",
+    bank_account: row.bank_account ?? "",
+    bank_holder: row.bank_holder ?? "",
+    business_cert_path: row.business_cert_path ?? null,
+    bankbook_path: row.bankbook_path ?? null,
+  };
+}
 
 function normalize(row: DocumentRow): DocumentRow {
   return {
@@ -191,7 +209,7 @@ class SupabaseRepo implements DocRepo {
   async settings() {
     const { data, error } = await this.db.from("document_settings").select("*").eq("id", 1).maybeSingle();
     if (error) this.fail("문서 설정", error);
-    return data ?? DEFAULT_SETTINGS;
+    return normalizeSettings(data ?? DEFAULT_SETTINGS);
   }
 
   async saveSettings(patch: Partial<DocumentSettingsRow>) {
@@ -201,7 +219,7 @@ class SupabaseRepo implements DocRepo {
       .select("*")
       .single();
     if (error) this.fail("문서 설정 저장", error);
-    return data;
+    return normalizeSettings(data);
   }
 
   async signatures(documentId: string) {
@@ -255,9 +273,9 @@ class SupabaseRepo implements DocRepo {
     return this.storage.storage.from(DOCUMENT_BUCKET);
   }
 
-  async putFile(filePath: string, bytes: Buffer) {
+  async putFile(filePath: string, bytes: Buffer, contentType = "image/png") {
     const { error } = await this.bucket().upload(filePath, bytes, {
-      contentType: "image/png",
+      contentType,
       upsert: false,
     });
     if (error) throw new Error(`파일 저장: ${error.message}`);
@@ -496,14 +514,14 @@ class FixtureRepo implements DocRepo {
   }
 
   async settings() {
-    return (await this.read()).settings;
+    return normalizeSettings((await this.read()).settings);
   }
 
   async saveSettings(patch: Partial<DocumentSettingsRow>) {
     const d = await this.read();
     d.settings = { ...d.settings, ...patch, id: 1, updated_at: new Date().toISOString() };
     await this.write(d);
-    return d.settings;
+    return normalizeSettings(d.settings);
   }
 
   async signatures(documentId: string) {
