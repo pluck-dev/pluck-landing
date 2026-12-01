@@ -1,4 +1,4 @@
-import { inlineText, PAGE_BREAK, parseInline } from "./rich";
+import { HR, inlineText, PAGE_BREAK, parseInline } from "./rich";
 
 /**
  * 계약서 문구 수정 diff: line-level (one light-markdown line = one paragraph / list item /
@@ -31,9 +31,13 @@ function lines(src: string) {
 /** What a reader sees for one stored line: markers and escapes removed. */
 export function displayLine(line: string): string {
   if (line === PAGE_BREAK) return "(페이지 나눔)";
+  if (line === HR) return "(구분선)";
   let s = line;
   const heading = s.match(/^#{1,3}\s+(.*)$/);
   if (heading) s = heading[1];
+  // Alignment markers ("-> text", "-> text <-") aren't part of the wording.
+  if (/^->\s/.test(s)) s = s.replace(/^->\s+/, "").replace(/\s+<-$/, "");
+  if (heading || s !== line) return inlineText(parseInline(s));
   else if (s.startsWith("|")) {
     const cells = s.replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/);
     return cells.map((c) => inlineText(parseInline(c.trim()))).join(" | ");

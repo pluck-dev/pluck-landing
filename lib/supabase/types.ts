@@ -266,6 +266,13 @@ export type DocumentOptions = {
   court?: string;
   /** Contract made from a multi-option quote: which 안 it was built from. */
   quote_option?: { id: string; name: string } | null;
+  /** Contract: template key (lib/documents/template.ts) and its inputs, for 템플릿 다시 넣기. */
+  template?: "sw" | "web" | "maintenance" | "change";
+  design_rounds?: number;
+  monthly_fee?: number;
+  included_hours?: number;
+  original_contract?: string;
+  original_date?: string | null;
 };
 
 // 0006_document_options_annexes.sql -------------------------------------------

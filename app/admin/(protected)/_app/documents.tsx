@@ -24,6 +24,7 @@ import {
   FULL_PREPAY_UNDER,
   itemAmount,
   kindLabels,
+  longDate,
   koreanAmount,
   PAYMENT_PLAN_LABELS,
   PAYMENT_TERMS,
@@ -49,12 +50,21 @@ import {
   optionLetter,
   optionsOf,
   priceOption,
-  SCOPE_TEMPLATE,
+  ANNEX_TEXT_PRESETS,
   withRo,
   type AnnexPreset,
 } from "@/lib/documents/options";
 import { annexMentions } from "@/lib/documents/rich";
-import { CONTRACT_TEMPLATE_NOTE, contractTemplate } from "@/lib/documents/template";
+import {
+  buildContract,
+  CONTRACT_TEMPLATE_NOTE,
+  CONTRACT_TEMPLATES,
+  DEFAULT_TEMPLATE,
+  TEMPLATE_KEYS,
+  templateKeyOf,
+  type ContractTemplateKey,
+  type ContractTemplateInput,
+} from "@/lib/documents/template";
 import { matches } from "@/lib/crm/derive";
 import { SITE_URL } from "@/lib/site";
 import {
@@ -352,6 +362,13 @@ type Form = {
   warranty_months: string;
   court: string;
   quote_option: { id: string; name: string } | null;
+  /** Contract template (options.template) + its own inputs, kept so 템플릿 다시 넣기 reuses them. */
+  template: ContractTemplateKey;
+  design_rounds: string;
+  monthly_fee: string;
+  included_hours: string;
+  original_contract: string;
+  original_date: string;
 };
 
 let seq = 0;
@@ -426,6 +443,12 @@ function formFrom(doc: DocumentRow): Form {
     warranty_months: String(doc.options.warranty_months ?? 3),
     court: doc.options.court ?? "서울중앙지방법원",
     quote_option: doc.options.quote_option ?? null,
+    template: templateKeyOf(doc.options.template),
+    design_rounds: String(doc.options.design_rounds ?? 2),
+    monthly_fee: doc.options.monthly_fee ? String(doc.options.monthly_fee) : "",
+    included_hours: String(doc.options.included_hours ?? 8),
+    original_contract: doc.options.original_contract ?? "",
+    original_date: doc.options.original_date ?? "",
   };
 }
 
@@ -467,6 +490,12 @@ function newForm(kind: DocumentKind, settings: DocumentSettingsRow): Form {
     warranty_months: String(settings.warranty_months),
     court: settings.court,
     quote_option: null,
+    template: DEFAULT_TEMPLATE,
+    design_rounds: "2",
+    monthly_fee: "",
+    included_hours: "8",
+    original_contract: "",
+    original_date: "",
   };
   if (kind === "contract") form.body = templateFor(form, settings);
   return form;
@@ -518,9 +547,9 @@ function pricedOptions(form: Form) {
   );
 }
 
-function templateFor(form: Form, settings: DocumentSettingsRow) {
+function templateInput(form: Form, settings: DocumentSettingsRow): ContractTemplateInput {
   const totals = computeTotals(itemsOf(form.variants[0]));
-  return contractTemplate({
+  return {
     providerName: settings.company_name || DEFAULT_PROVIDER.company_name,
     clientName: form.recipient_company || form.recipient_name,
     title: form.title,
@@ -531,7 +560,36 @@ function templateFor(form: Form, settings: DocumentSettingsRow) {
     termStart: form.term_start || null,
     termEnd: form.term_end || null,
     bankAccount: bankAccountText(settings),
-  });
+    designRounds: num(form.design_rounds),
+    monthlyFee: num(form.monthly_fee),
+    includedHours: num(form.included_hours),
+    originalContract: form.original_contract,
+    originalDate: form.original_date || null,
+  };
+}
+
+function templateFor(form: Form, settings: DocumentSettingsRow, key: ContractTemplateKey = form.template) {
+  return buildContract(key, templateInput(form, settings)).body;
+}
+
+/** "변수 넣기": today's form values, inserted as plain text (no placeholders are stored). */
+function editorVariables(form: Form, settings: DocumentSettingsRow) {
+  const t = templateInput(form, settings);
+  const term = t.termStart && t.termEnd ? `${longDate(t.termStart)}부터 ${longDate(t.termEnd)}까지` : "";
+  return [
+    { label: "갑 (고객)", value: t.clientName },
+    { label: "을 (공급자)", value: t.providerName },
+    { label: "계약명", value: t.title },
+    { label: "계약 금액", value: t.total ? `${koreanAmount(t.total)}(${formatWon(t.total)}, 부가가치세 포함)` : "" },
+    { label: "계약 기간", value: term },
+    { label: "착수일", value: longDate(t.termStart) },
+    { label: "납품일", value: longDate(t.termEnd) },
+    { label: "선금 비율", value: form.deposit_percent ? `${num(form.deposit_percent)}%` : "" },
+    { label: "하자보수 기간", value: t.warrantyMonths ? `${t.warrantyMonths}개월` : "" },
+    { label: "관할 법원", value: t.court },
+    { label: "입금 계좌", value: t.bankAccount ?? "" },
+    { label: "오늘 날짜", value: longDate(todayKst()) },
+  ];
 }
 
 const draftItems = (v: FormVariant) =>
@@ -594,6 +652,12 @@ function toInput(form: Form, id: string | null): DraftInput {
             warranty_months: num(form.warranty_months),
             court: form.court,
             quote_option: form.quote_option,
+            template: form.template,
+            design_rounds: num(form.design_rounds),
+            monthly_fee: num(form.monthly_fee),
+            included_hours: num(form.included_hours),
+            original_contract: form.original_contract.trim(),
+            original_date: form.original_date || null,
           }
         : { payment_plan: first.payment_plan },
   };
@@ -660,7 +724,7 @@ function paperFromForm(form: Form, doc: DocumentRow | null, all: DocumentRow[]):
     notes: form.notes,
     payment_terms: termsOf(form.kind, form.variants[0]),
     body: form.body,
-    options: {},
+    options: form.kind === "contract" ? { template: form.template } : {},
     quote_options: multi ? pricedOptions(form) : null,
     selected_option: null,
     annexes:
@@ -1338,35 +1402,9 @@ function Editor({
               <section className="adm-card">
                 <div className="adm-card-head">
                   <h2>계약 조항</h2>
-                  <button
-                    type="button"
-                    className="adm-btn adm-btn-sm"
-                    onClick={() => {
-                      if (form.body && !window.confirm("지금 조항을 지우고 기본 템플릿(아래 조건 반영)을 다시 넣을까요?")) return;
-                      set("body", templateFor(form, settings));
-                    }}
-                  >
-                    템플릿 다시 넣기
-                  </button>
                 </div>
                 <p className="adm-alert adm-alert-muted">{CONTRACT_TEMPLATE_NOTE}</p>
-                <div className="adm-form-grid adm-doc-options">
-                  <label>
-                    선금 비율 (%)
-                    <input className="adm-input" inputMode="numeric" value={form.deposit_percent} onChange={(e) => set("deposit_percent", e.target.value.replace(/\D/g, "").slice(0, 3))} />
-                  </label>
-                  <label>
-                    하자보수 기간 (개월)
-                    <input className="adm-input" inputMode="numeric" value={form.warranty_months} onChange={(e) => set("warranty_months", e.target.value.replace(/\D/g, "").slice(0, 2))} />
-                  </label>
-                  <label className="adm-span-2">
-                    관할 법원
-                    <input className="adm-input" value={form.court} maxLength={40} onChange={(e) => set("court", e.target.value)} />
-                  </label>
-                </div>
-                <p className="adm-footnote">
-                  조건을 바꾸면 &lsquo;템플릿 다시 넣기&rsquo;로 조항에 반영돼요. 별첨은 본문에 &ldquo;세부 범위는 별첨 1에 따른다&rdquo;처럼 번호로 적어 주세요.
-                </p>
+                <TemplatePicker form={form} setForm={setForm} settings={settings} all={all} />
                 <div className="adm-label">
                   <span id="adm-doc-body-label">본문</span>
                   <RichEditor
@@ -1375,6 +1413,8 @@ function Editor({
                     label="계약서 본문"
                     minHeight={420}
                     testId="contract-body"
+                    variables={editorVariables(form, settings)}
+                    articles
                   />
                 </div>
               </section>
@@ -1565,6 +1605,139 @@ function OptionsBar({
 }
 
 // ---------------------------------------------------------------------------
+// 계약서 템플릿: pick → preview (조 n개) → insert with confirm (replaces the body)
+// ---------------------------------------------------------------------------
+
+function TemplatePicker({
+  form,
+  setForm,
+  settings,
+  all,
+}: {
+  form: Form;
+  setForm: React.Dispatch<React.SetStateAction<Form>>;
+  settings: DocumentSettingsRow;
+  all: DocumentRow[];
+}) {
+  const [pick, setPick] = useState<ContractTemplateKey>(form.template);
+  const meta = CONTRACT_TEMPLATES[pick];
+  const count = buildContract(pick, templateInput(form, settings)).articles.length;
+  const same = pick === form.template;
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const digits = (v: string, max: number) => v.replace(/\D/g, "").slice(0, max);
+  const has = (field: (typeof meta.fields)[number]) => meta.fields.includes(field);
+  // 기능 추가 계약서: earlier signed contracts of anyone, newest first, as suggestions.
+  const originals = all
+    .filter((d) => d.kind === "contract" && d.status === "signed")
+    .map((d) => ({ value: `${d.number} ${d.title}`.trim(), date: (d.signed_at ?? d.issue_date).slice(0, 10) }));
+
+  const insert = () => {
+    const question = same
+      ? "지금 조항을 지우고 템플릿을 다시 넣을까요? (아래 조건이 반영돼요)"
+      : `지금 조항을 지우고 '${meta.label}'(${count}개조)로 바꿀까요? (아래 조건이 반영돼요)`;
+    if (form.body && !window.confirm(question)) return;
+    setForm((f) => ({ ...f, template: pick, body: templateFor(f, settings, pick) }));
+  };
+
+  return (
+    <div className="adm-doc-template" data-testid="template-picker">
+      <div className="adm-doc-template-row">
+        <label className="adm-label adm-doc-template-select">
+          템플릿
+          <select className="adm-input" value={pick} onChange={(e) => setPick(e.target.value as ContractTemplateKey)}>
+            {TEMPLATE_KEYS.map((k) => (
+              <option key={k} value={k}>
+                {CONTRACT_TEMPLATES[k].label}
+                {k === form.template ? " (지금 본문)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className={`adm-btn adm-btn-sm${same ? "" : " adm-btn-primary"}`} onClick={insert}>
+          {same ? "템플릿 다시 넣기" : "이 템플릿 넣기"}
+        </button>
+      </div>
+      <p className="adm-footnote" data-testid="template-summary">
+        {count}개조 · {meta.summary}
+      </p>
+      <div className="adm-form-grid adm-doc-options">
+        {meta.usesDeposit && (
+          <label>
+            선금 비율 (%)
+            <input className="adm-input" inputMode="numeric" value={form.deposit_percent} onChange={(e) => set("deposit_percent", digits(e.target.value, 3))} />
+          </label>
+        )}
+        {meta.usesWarranty && (
+          <label>
+            하자보수 기간 (개월)
+            <input className="adm-input" inputMode="numeric" value={form.warranty_months} onChange={(e) => set("warranty_months", digits(e.target.value, 2))} />
+          </label>
+        )}
+        {has("designRounds") && (
+          <label>
+            디자인 수정 횟수 (회)
+            <input className="adm-input" inputMode="numeric" value={form.design_rounds} onChange={(e) => set("design_rounds", digits(e.target.value, 2))} />
+          </label>
+        )}
+        {has("monthlyFee") && (
+          <label>
+            월 유지보수료 (원, VAT 포함)
+            <input
+              className="adm-input"
+              inputMode="numeric"
+              placeholder="비우면 계약 금액"
+              value={form.monthly_fee}
+              onChange={(e) => set("monthly_fee", digits(e.target.value, 11))}
+            />
+          </label>
+        )}
+        {has("includedHours") && (
+          <label>
+            월 포함 작업 시간 (시간)
+            <input className="adm-input" inputMode="numeric" value={form.included_hours} onChange={(e) => set("included_hours", digits(e.target.value, 3))} />
+          </label>
+        )}
+        {has("originalContract") && (
+          <label className="adm-span-2">
+            원계약 (번호·이름)
+            <input
+              className="adm-input"
+              list="adm-doc-originals"
+              maxLength={120}
+              placeholder="예: PC26-7K3X-9M2A 주문 관리 시스템 개발"
+              value={form.original_contract}
+              onChange={(e) => {
+                const v = e.target.value;
+                const hit = originals.find((o) => o.value === v);
+                setForm((f) => ({ ...f, original_contract: v, ...(hit ? { original_date: hit.date } : {}) }));
+              }}
+            />
+            <datalist id="adm-doc-originals">
+              {originals.map((o) => (
+                <option key={o.value} value={o.value} />
+              ))}
+            </datalist>
+          </label>
+        )}
+        {has("originalDate") && (
+          <label>
+            원계약 체결일
+            <input className="adm-input" type="date" value={form.original_date} onChange={(e) => set("original_date", e.target.value)} />
+          </label>
+        )}
+        <label className="adm-span-2">
+          관할 법원
+          <input className="adm-input" value={form.court} maxLength={40} onChange={(e) => set("court", e.target.value)} />
+        </label>
+      </div>
+      <p className="adm-footnote">
+        조건을 바꾸면 &lsquo;템플릿 다시 넣기&rsquo;로 조항에 반영돼요. 조항을 넣거나 뺐다면 에디터의 &lsquo;조 번호 정리&rsquo;로 번호와 본문 참조를 같이 고칠 수 있어요. 별첨은 본문에 &ldquo;세부 범위는 별첨 1에 따른다&rdquo;처럼 번호로 적어 주세요.
+      </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 별첨 (annexes): presets, reorder, delete, same editor as the body
 // ---------------------------------------------------------------------------
 
@@ -1610,9 +1783,9 @@ function AnnexesCard({
               quote_id: linked?.id ?? null,
               option_id: f.quote_option?.id ?? (linked ? approvedOption(linked)?.id ?? null : null),
             }
-          : preset === "scope"
-            ? { key: key(), id: newAnnexId(), title: "과업 범위서", kind: "text", body: SCOPE_TEMPLATE, quote_id: null, option_id: null }
-            : { key: key(), id: newAnnexId(), title: "", kind: "text", body: "", quote_id: null, option_id: null };
+          : preset === "blank"
+            ? { key: key(), id: newAnnexId(), title: "", kind: "text", body: "", quote_id: null, option_id: null }
+            : { key: key(), id: newAnnexId(), ...ANNEX_TEXT_PRESETS[preset], kind: "text", quote_id: null, option_id: null };
       return { ...f, annexes: [...f.annexes, annex] };
     });
 

@@ -76,7 +76,7 @@ export function RevisionEditorButton({
           </p>
           {open && (
             <div className="docv-rev-editor">
-              <RichEditor value={body} onChange={setBody} label="계약서 본문 수정" minHeight={320} testId="revision-body" />
+              <RichEditor value={body} onChange={setBody} label="계약서 본문 수정" minHeight={320} testId="revision-body" articles />
             </div>
           )}
           <label className="docv-field">

@@ -51,7 +51,7 @@ import {
   publicUrl,
   sniffProviderFile,
 } from "@/lib/documents/service";
-import { contractTemplate } from "@/lib/documents/template";
+import { contractTemplate, DEFAULT_TEMPLATE } from "@/lib/documents/template";
 import type {
   DocumentAnnex,
   DocumentEventRow,
@@ -208,6 +208,12 @@ const draftSchema = z.object({
       court: z.string().trim().max(40).optional(),
       payment_plan: planSchema.optional(),
       quote_option: z.object({ id: z.string().max(64), name: z.string().max(60) }).nullable().optional(),
+      template: z.enum(["sw", "web", "maintenance", "change"]).optional(),
+      design_rounds: z.coerce.number().int().min(0).max(20).optional(),
+      monthly_fee: z.coerce.number().int().min(0).max(10_000_000_000).optional(),
+      included_hours: z.coerce.number().int().min(0).max(200).optional(),
+      original_contract: z.string().trim().max(120).optional(),
+      original_date: date.optional(),
     })
     .default({}),
 });
@@ -392,6 +398,8 @@ export async function contractFromQuote(
       warranty_months: settings.warranty_months,
       court: settings.court,
       ...(option ? { quote_option: { id: option.id, name: option.name } } : {}),
+      template: DEFAULT_TEMPLATE,
+      design_rounds: 2,
     };
     const title = quote.title || "외주 개발";
     const doc = await repo.insert({
@@ -423,6 +431,7 @@ export async function contractFromQuote(
         termStart: null,
         termEnd: null,
         bankAccount: bankAccountText(provider),
+        designRounds: options.design_rounds,
       }),
     });
     return { ok: true, doc };

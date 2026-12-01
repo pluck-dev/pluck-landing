@@ -539,22 +539,30 @@
   gap: 0.8mm;
 }
 
-.doc-clause ol li {
+.doc-clause ol li,
+.doc-clause ul li {
   display: grid;
   grid-template-columns: 5mm 1fr;
   break-inside: avoid;
 }
 
-.doc-clause ul li {
-  position: relative;
-  padding-left: 4mm;
-  break-inside: avoid;
+.doc-clause ul > li > .doc-ol-n {
+  padding-left: 1mm;
 }
 
-.doc-clause ul li::before {
-  content: "·";
-  position: absolute;
-  left: 1mm;
+/* Nested items (가. / 1)): the sub-list sits under the item text, aligned with it. */
+.doc-li-body {
+  display: grid;
+  gap: 0.8mm;
+  min-width: 0;
+}
+.doc-clause .doc-list-1 > li,
+.doc-clause .doc-list-2 > li {
+  grid-template-columns: 5.5mm 1fr;
+}
+.doc-clause .doc-list-1,
+.doc-clause .doc-list-2 {
+  break-inside: auto;
 }
 
 .doc-ol-n {
@@ -688,6 +696,32 @@
 .doc-body strong,
 .doc-clause h3 strong {
   font-weight: 700;
+}
+.doc-body em {
+  font-style: italic;
+}
+.doc-body u {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 0.07em;
+}
+.doc-body mark {
+  background: #fff0a3;
+  color: inherit;
+  padding: 0 0.1em;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.doc-body .doc-al-center {
+  text-align: center;
+}
+.doc-body .doc-al-right {
+  text-align: right;
+}
+.doc-hr {
+  border: 0;
+  border-top: 1px solid var(--doc-line);
+  margin: 1.5mm 0;
 }
 
 /* Explicit page break: a new printed page; a labelled dashed rule on screen. */

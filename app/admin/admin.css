@@ -1785,6 +1785,23 @@ a.adm-kpi:hover {
 .adm-doc-options {
   margin: var(--adm-s-3) 0 var(--adm-s-1);
 }
+/* 계약서 템플릿 선택: select + insert button on one row, wraps on phones */
+.adm-doc-template {
+  margin-top: var(--adm-s-3);
+}
+.adm-doc-template-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--adm-s-2) var(--adm-s-3);
+}
+.adm-doc-template-select {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.adm-doc-template .adm-footnote {
+  margin-top: var(--adm-s-2);
+}
 .adm-doc-share {
   display: grid;
   grid-template-columns: 120px minmax(0, 1fr);

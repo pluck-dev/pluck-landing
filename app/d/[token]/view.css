@@ -539,8 +539,16 @@
   font-size: 13.5px;
 }
 
+/* Grid item: without min-width 0 the editor's one-line phone toolbar widens the dialog. */
+.docv-rev-editor {
+  min-width: 0;
+}
 .docv-rev-editor .rich-editor {
   border-radius: 12px;
+}
+/* .docv-sign h2 (dialog title size) must not reach 조항 제목 inside the editor. */
+.docv-rev-editor .rich-content h2 {
+  font-size: 10pt;
 }
 
 .docv-rev-editor .rich-surface {

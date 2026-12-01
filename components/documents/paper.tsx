@@ -21,6 +21,7 @@ import {
   longDate,
 } from "@/lib/documents/format";
 import { annexHeading, isMultiOption, withRo } from "@/lib/documents/options";
+import { contractPaperText } from "@/lib/documents/template";
 import { DocumentBody } from "./body";
 import { QrSvg } from "./qr";
 
@@ -116,7 +117,7 @@ export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: 
       </header>
 
       <h1 className={`doc-title ${doc.kind === "quote" ? "is-spaced" : ""}`}>
-        {doc.kind === "quote" ? "견적서" : "외주 개발 계약서"}
+        {doc.kind === "quote" ? "견적서" : contractPaperText(doc.options?.template).title}
       </h1>
 
       {doc.kind === "quote" ? (
@@ -448,7 +449,7 @@ function ContractTop({ doc, provider }: { doc: PaperDoc; provider: DocumentProvi
   return (
     <>
       <p className="doc-contract-lead">
-        {client}(이하 &quot;갑&quot;)과 {provider.company_name}(이하 &quot;을&quot;)은 아래 프로젝트의 개발 업무에 관하여 다음과 같이 계약을 체결한다.
+        {client}(이하 &quot;갑&quot;)과 {provider.company_name}(이하 &quot;을&quot;)은 {contractPaperText(doc.options?.template).lead} 다음과 같이 계약을 체결한다.
       </p>
       <table className="doc-overview">
         <tbody>

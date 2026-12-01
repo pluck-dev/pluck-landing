@@ -5,33 +5,55 @@
   border-radius: 8px;
   background: #fff;
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .rich-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px 6px;
   min-height: 40px;
-  padding: 6px 8px;
+  padding: 5px 6px;
   border-bottom: 1px solid var(--adm-line, #d9dcd6);
   background: #f7f8f5;
-  position: sticky;
-  top: 0;
-  z-index: 1;
+}
+.rich-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.rich-group + .rich-group {
+  padding-left: 6px;
+  border-left: 1px solid #dfe2dc;
+}
+.rich-group-end {
+  margin-left: auto;
 }
 
 .rich-editor .rich-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
   border: 1px solid transparent;
   background: transparent;
   border-radius: 6px;
-  padding: 4px 8px;
+  padding: 0 6px;
   font: inherit;
   font-size: 12.5px;
-  line-height: 1.3;
+  line-height: 1;
   color: #2b302d;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.rich-editor .rich-btn.is-text {
+  padding: 0 8px;
 }
 .rich-editor .rich-btn:hover:not(:disabled) {
   background: #eceee9;
@@ -44,11 +66,119 @@
   opacity: 0.35;
   cursor: default;
 }
-.rich-sep {
-  width: 1px;
-  height: 18px;
-  background: #d9dcd6;
-  margin: 0 2px;
+.rich-editor .rich-btn:focus-visible,
+.rich-select:focus-visible,
+.rich-find-input:focus-visible {
+  outline: 2px solid #3558e8;
+  outline-offset: 1px;
+}
+.rich-select {
+  height: 30px;
+  max-width: 150px;
+  border: 1px solid #d9dcd6;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  color: #2b302d;
+  padding: 0 6px;
+  margin-left: 4px;
+}
+
+/* 찾기·바꾸기 */
+.rich-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--adm-line, #d9dcd6);
+  background: #fbfbf9;
+}
+.rich-find-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 30px;
+  border: 1px solid #d9dcd6;
+  border-radius: 6px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+  background: #fff;
+}
+.rich-find-count {
+  min-width: 3.2em;
+  font-size: 12px;
+  color: #6c726d;
+  font-variant-numeric: tabular-nums;
+}
+.rich-content .rich-hit {
+  background: #fde68a;
+  border-radius: 2px;
+}
+.rich-content .rich-hit.is-current {
+  background: #f59e0b;
+  color: #111;
+}
+
+.rich-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--adm-line, #d9dcd6);
+  background: #fbfbf9;
+  font-size: 12px;
+  color: #6c726d;
+  font-variant-numeric: tabular-nums;
+}
+.rich-status-hint {
+  margin-left: auto;
+}
+
+/* 전체 화면 편집 */
+.rich-editor.is-full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  border-radius: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rich-editor.is-full .rich-surface {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+}
+.rich-editor.is-full .rich-content {
+  max-width: 820px;
+  margin: 0 auto;
+  min-height: 100%;
+}
+
+/* Phones: one scrollable row inside its own box, never wider than the page. */
+@media (max-width: 640px) {
+  .rich-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .rich-group-end {
+    margin-left: 0;
+  }
+  .rich-status-hint {
+    display: none;
+  }
+  .rich-content {
+    padding: 14px 14px 22px;
+  }
+  /* 16px keeps iOS from zooming into the field */
+  .rich-find-input,
+  .rich-select {
+    font-size: 16px;
+  }
 }
 
 .rich-surface {
@@ -88,16 +218,63 @@
 .rich-content strong {
   font-weight: 700;
 }
+.rich-content em {
+  font-style: italic;
+}
+.rich-content u {
+  text-underline-offset: 0.18em;
+}
+.rich-content mark {
+  background: #fff0a3;
+  color: inherit;
+  padding: 0 0.1em;
+}
+.rich-content hr {
+  border: 0;
+  border-top: 1px solid #c9cec7;
+  margin: 3mm 0;
+}
+.rich-content hr.ProseMirror-selectednode {
+  border-top-color: #3558e8;
+}
 .rich-content ol,
 .rich-content ul {
   margin: 0;
   padding-left: 5mm;
 }
+/* Same numbering as print: 1. → 가. → 1) and · → – → · */
 .rich-content ol {
   list-style: decimal;
 }
+.rich-content li > ol {
+  list-style: hangul-dot;
+}
+.rich-content li li > ol {
+  list-style: paren-decimal;
+}
 .rich-content ul {
   list-style: "·  ";
+}
+.rich-content li > ul {
+  list-style: "–  ";
+}
+.rich-content li li > ul {
+  list-style: "·  ";
+}
+.rich-content li > ol,
+.rich-content li > ul {
+  margin-top: 0.8mm;
+}
+
+@counter-style hangul-dot {
+  system: fixed;
+  symbols: "가" "나" "다" "라" "마" "바" "사" "아" "자" "차" "카" "타" "파" "하";
+  suffix: ". ";
+  fallback: decimal;
+}
+@counter-style paren-decimal {
+  system: extends decimal;
+  suffix: ") ";
 }
 .rich-content li + li {
   margin-top: 0.8mm;
