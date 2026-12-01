@@ -3,10 +3,29 @@ import type {
   InquiryStatus,
   LeadKind,
   LeadStatus,
+  ProjectPaymentRow,
+  ProjectRow,
   ProjectStatus,
   ProjectType,
   Timeline,
 } from "@/lib/supabase/types";
+
+/** 0010 project columns, for rows built in code (optimistic inserts, fixtures). */
+export const PROJECT_0010_DEFAULTS = {
+  contract_id: null,
+  warranty_months: null,
+  accepted_on: null,
+  warranty_until: null,
+  infra_notes: null,
+  maintenance_notes: null,
+} satisfies Partial<ProjectRow>;
+
+/** 0010 payment columns, for rows built in code. */
+export const PAYMENT_0010_DEFAULTS = {
+  note: null,
+  document_id: null,
+  schedule_key: null,
+} satisfies Partial<ProjectPaymentRow>;
 
 /**
  * Copy shown after a successful inquiry. Only promise what the team can keep —

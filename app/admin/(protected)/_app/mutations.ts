@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { projectTypeLabels } from "@/lib/crm/constants";
+import { PAYMENT_0010_DEFAULTS, PROJECT_0010_DEFAULTS, projectTypeLabels } from "@/lib/crm/constants";
 import { paidAmountOf } from "@/lib/crm/derive";
 import type {
   ClientRow,
@@ -33,7 +33,18 @@ type ProjectInput = Pick<
   ProjectRow,
   "name" | "type" | "status" | "start_date" | "due_date" | "contract_amount"
 >;
-type ProjectEdit = ProjectInput & Pick<ProjectRow, "repo_url" | "live_url" | "notes">;
+type ProjectEdit = ProjectInput &
+  Pick<
+    ProjectRow,
+    | "repo_url"
+    | "live_url"
+    | "notes"
+    | "accepted_on"
+    | "warranty_months"
+    | "warranty_until"
+    | "infra_notes"
+    | "maintenance_notes"
+  >;
 
 /**
  * Every admin write. IDs are generated in the browser so inserts can be shown
@@ -124,6 +135,7 @@ export function useCrm() {
           inquiry.reference_urls.length ? `\n참고 링크\n${inquiry.reference_urls.join("\n")}` : "",
         ].join("");
         const project: ProjectRow = {
+          ...PROJECT_0010_DEFAULTS,
           id: projectId,
           created_at: created,
           client_id: clientId,
@@ -203,6 +215,7 @@ export function useCrm() {
         const ok = await mutate({
           patch: (qc) =>
             upsertRow(qc, "projects", {
+              ...PROJECT_0010_DEFAULTS,
               id,
               created_at: nowIso(),
               client_id,
@@ -312,7 +325,7 @@ export function useCrm() {
         const id = crypto.randomUUID();
         return mutate({
           patch: (qc) =>
-            upsertRow(qc, "payments", { id, created_at: nowIso(), project_id, paid_at: null, ...values }),
+            upsertRow(qc, "payments", { ...PAYMENT_0010_DEFAULTS, id, created_at: nowIso(), project_id, paid_at: null, ...values }),
           write: (sb) =>
             must(sb.from("project_payments").insert({ id, project_id, ...values }), "입금 일정 추가 실패"),
           logs: [

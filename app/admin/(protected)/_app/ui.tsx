@@ -198,6 +198,8 @@ const actionLabels: Record<string, string> = {
   reopened: "완료 취소",
   marked_paid: "입금 확인",
   marked_unpaid: "입금 취소",
+  created_from_contract: "계약서 서명으로 생성",
+  contract_linked: "계약서 내용 반영",
 };
 
 const entityLabels: Record<string, string> = {
@@ -237,7 +239,9 @@ export function ActivityList({ entries }: { entries?: ActivityLogRow[] }) {
             {entityLabels[entry.entity] ?? entry.entity} {actionLabels[entry.action] ?? entry.action}
             {describe(entry) && <em> {describe(entry)}</em>}
           </span>
-          <span className="adm-muted">{entry.actor.startsWith("public:") ? "문의 폼" : entry.actor}</span>
+          <span className="adm-muted">
+            {entry.actor.startsWith("public:") ? "문의 폼" : entry.actor === "system:contract-sign" ? "고객 서명" : entry.actor}
+          </span>
         </li>
       ))}
     </ol>

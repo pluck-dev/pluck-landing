@@ -1,9 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { formatWon, projectStatusLabels, projectTypeLabels } from "@/lib/crm/constants";
 import { isClosedProject, kstToday, matches, progressOf } from "@/lib/crm/derive";
+import { documentNumber, kindLabels, statusLabel } from "@/lib/documents/format";
+import { daysUntil, warrantyUntil, WARN_DAYS } from "@/lib/projects/dates";
 import {
   parseForm,
   paymentShape,
@@ -15,12 +18,17 @@ import {
   PAYMENT_LABELS,
   PROJECT_STATUSES,
   PROJECT_TYPES,
+  type ProjectPaymentRow,
+  type ProjectRenewalRow,
+  type ProjectRow,
   type ProjectStatus,
 } from "@/lib/supabase/types";
 import { countBy } from "./dashboard";
+import { useDocuments } from "./documents";
 import { compare, useListState, useProjectList } from "./hooks";
 import { useCrm } from "./mutations";
-import { useActivity, useAdmin, useTable } from "./store";
+import { DdayBadge, HubError, LinksCard, NotesCard, RenewalsCard, useProjectHub, useRenewals, VaultCard } from "./project-hub";
+import { navigate, useActivity, useAdmin, useTable } from "./store";
 import {
   ActivityList,
   AdminLink,
@@ -34,7 +42,7 @@ import {
   SortTh,
 } from "./ui";
 
-type SortKey = "created_at" | "name" | "status" | "progress" | "due_date" | "contract_amount" | "outstanding";
+type SortKey = "created_at" | "name" | "status" | "progress" | "due_date" | "paid" | "contract_amount" | "outstanding";
 
 export function ProjectStatusSelect({
   value,
@@ -144,8 +152,40 @@ export function NewProjectForm({ clientId }: { clientId?: string }) {
   );
 }
 
+const paidPercent = (p: Pick<ProjectRow, "contract_amount" | "paid_amount">) =>
+  Number(p.contract_amount) > 0 ? Math.min(100, Math.round((Number(p.paid_amount) / Number(p.contract_amount)) * 100)) : 0;
+
+type Alert = { text: string; tone: "soon" | "over" };
+
+/** List warnings: overdue unpaid payments, renewals and 하자보수 ending within WARN_DAYS. */
+function projectAlerts(
+  p: ProjectRow,
+  payments: ProjectPaymentRow[],
+  renewals: ProjectRenewalRow[],
+  today: string,
+): Alert[] {
+  const alerts: Alert[] = [];
+  const late = payments.filter((x) => x.project_id === p.id && !x.paid_at && x.due_date && x.due_date < today).length;
+  if (late) alerts.push({ text: `미입금 ${late}건`, tone: "over" });
+  const mine = renewals.filter((r) => r.project_id === p.id);
+  const expired = mine.filter((r) => r.expires_on < today).length;
+  if (expired) alerts.push({ text: `만료 ${expired}건`, tone: "over" });
+  const soon = mine
+    .map((r) => daysUntil(r.expires_on, today))
+    .filter((n) => n >= 0 && n <= WARN_DAYS)
+    .sort((a, b) => a - b)[0];
+  if (soon !== undefined) alerts.push({ text: `갱신 ${soon === 0 ? "D-day" : `D-${soon}`}`, tone: "soon" });
+  if (p.warranty_until) {
+    const n = daysUntil(p.warranty_until, today);
+    if (n >= 0 && n <= WARN_DAYS) alerts.push({ text: `하자보수 ${n === 0 ? "D-day" : `D-${n}`}`, tone: "soon" });
+  }
+  return alerts;
+}
+
 export function ProjectListView() {
   const { data: all, isPending } = useProjectList();
+  const payments = useTable("payments");
+  const renewals = useRenewals();
   const crm = useCrm();
   const list = useListState(PROJECT_STATUSES, { key: "created_at" as SortKey, dir: -1 });
   const counts = useMemo(() => countBy(all, (p) => p.status), [all]);
@@ -156,13 +196,15 @@ export function ProjectListView() {
     const value = (p: (typeof all)[number]) =>
       key === "progress"
         ? progressOf(p.taskDone, p.taskTotal)
-        : key === "outstanding"
-          ? Math.max(0, Number(p.contract_amount) - Number(p.paid_amount))
-          : key === "contract_amount"
-            ? Number(p.contract_amount)
-            : key === "status"
-              ? PROJECT_STATUSES.indexOf(p.status)
-              : p[key];
+        : key === "paid"
+          ? paidPercent(p)
+          : key === "outstanding"
+            ? Math.max(0, Number(p.contract_amount) - Number(p.paid_amount))
+            : key === "contract_amount"
+              ? Number(p.contract_amount)
+              : key === "status"
+                ? PROJECT_STATUSES.indexOf(p.status)
+                : p[key];
     return all
       .filter(
         (p) =>
@@ -194,7 +236,7 @@ export function ProjectListView() {
       />
 
       {isPending ? (
-        <SkeletonRows cols={6} />
+        <SkeletonRows cols={7} />
       ) : rows.length ? (
         <div className="adm-table-wrap">
           <table className="adm-table adm-table-dense">
@@ -204,13 +246,15 @@ export function ProjectListView() {
                 <SortTh label="상태" k="status" sort={list.sort} onSort={list.onSort} />
                 <SortTh label="진행률" k="progress" sort={list.sort} onSort={list.onSort} />
                 <SortTh label="마감" k="due_date" sort={list.sort} onSort={list.onSort} />
-                <SortTh label="계약" k="contract_amount" sort={list.sort} onSort={list.onSort} className="adm-num" />
+                <SortTh label="입금" k="paid" sort={list.sort} onSort={list.onSort} />
                 <SortTh label="미수금" k="outstanding" sort={list.sort} onSort={list.onSort} className="adm-num" />
+                <th scope="col">알림</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((p) => {
-                const overdue = p.due_date && p.due_date < today && !isClosedProject(p.status);
+                const closed = isClosedProject(p.status);
+                const alerts = projectAlerts(p, payments.data ?? [], renewals.data ?? [], today);
                 return (
                   <tr key={p.id}>
                     <td>
@@ -231,10 +275,34 @@ export function ProjectListView() {
                     <td>
                       <Progress value={progressOf(p.taskDone, p.taskTotal)} />
                     </td>
-                    <td className={`adm-nowrap ${overdue ? "adm-overdue" : ""}`}>{fmtDate(p.due_date)}</td>
-                    <td className="adm-num">{formatWon(p.contract_amount)}</td>
+                    <td className="adm-nowrap">
+                      {fmtDate(p.due_date)}
+                      {!closed && p.due_date && (
+                        <>
+                          {" "}
+                          <DdayBadge date={p.due_date} today={today} warnDays={7} />
+                        </>
+                      )}
+                    </td>
+                    <td>
+                      <Progress value={paidPercent(p)} />
+                      <span className="adm-sub">계약 {formatWon(p.contract_amount)}</span>
+                    </td>
                     <td className="adm-num">
                       {formatWon(Math.max(0, Number(p.contract_amount) - Number(p.paid_amount)))}
+                    </td>
+                    <td>
+                      {alerts.length ? (
+                        <span className="adm-alerts">
+                          {alerts.map((a) => (
+                            <span key={a.text} className={`adm-dday is-${a.tone}`}>
+                              {a.text}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="adm-muted">-</span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -246,7 +314,7 @@ export function ProjectListView() {
         <Empty>
           {list.status || list.deferredQ
             ? "조건에 맞는 프로젝트가 없어요."
-            : "아직 프로젝트가 없어요. 문의에서 전환하거나 아래에서 추가하세요."}
+            : "아직 프로젝트가 없어요. 계약서가 서명되면 자동으로 생겨요. 문의에서 전환하거나 아래에서 추가해도 돼요."}
         </Empty>
       )}
       {!isPending && <p className="adm-footnote">{rows.length}개 표시</p>}
@@ -259,6 +327,31 @@ export function ProjectListView() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Detail = project hub (tabs)
+// ---------------------------------------------------------------------------
+
+const TABS = [
+  ["overview", "개요"],
+  ["schedule", "일정"],
+  ["payments", "결제"],
+  ["vault", "계정"],
+  ["links", "링크"],
+  ["infra", "인프라·갱신"],
+  ["maintenance", "하자보수"],
+  ["log", "기록"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+/** ?tab= in the URL (replaceState) so reload/back keep the open tab. */
+function useTab(): [Tab, (t: Tab) => void] {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const raw = params.get("tab");
+  const tab = (TABS.some(([k]) => k === raw) ? raw : "overview") as Tab;
+  return [tab, (t) => navigate(t === "overview" ? pathname : `${pathname}?tab=${t}`, true)];
+}
+
 export function ProjectDetailView({ id }: { id: string }) {
   const projects = useTable("projects");
   const clients = useTable("clients");
@@ -266,8 +359,11 @@ export function ProjectDetailView({ id }: { id: string }) {
   const tasksQ = useTable("tasks");
   const paymentsQ = useTable("payments");
   const activity = useActivity("project", id);
+  const hub = useProjectHub(id);
+  const docs = useDocuments();
   const crm = useCrm();
   const { toast } = useAdmin();
+  const [tab, setTab] = useTab();
 
   const p = projects.data?.find((x) => x.id === id);
   const tasks = useMemo(() => (tasksQ.data ?? []).filter((t) => t.project_id === id), [tasksQ.data, id]);
@@ -286,6 +382,23 @@ export function ProjectDetailView({ id }: { id: string }) {
   const contract = Number(p.contract_amount);
   const paid = Number(p.paid_amount);
   const scheduled = payments.reduce((sum, pay) => sum + Number(pay.amount), 0);
+  const closed = isClosedProject(p.status);
+  const nextPayment = payments.find((x) => !x.paid_at);
+  const linkedDocs = (docs.data?.documents ?? []).filter((d) => d.project_id === p.id || d.id === p.contract_id);
+  const counts: Partial<Record<Tab, string>> = {
+    schedule: `${done}/${tasks.length}`,
+    payments: String(payments.length),
+    ...(hub.data
+      ? {
+          vault: String(hub.data.credentials.length),
+          links: String(hub.data.links.length + (p.repo_url ? 1 : 0) + (p.live_url ? 1 : 0)),
+          infra: String(hub.data.renewals.length),
+          log: String(hub.data.notes.length),
+        }
+      : {}),
+  };
+  const hubBody = (render: (h: NonNullable<typeof hub.data>) => React.ReactNode) =>
+    hub.data ? render(hub.data) : hub.isPending ? <SkeletonRows rows={3} cols={2} /> : <HubError error={hub.error} />;
 
   return (
     <>
@@ -297,20 +410,24 @@ export function ProjectDetailView({ id }: { id: string }) {
       </PageHead>
 
       <section className="adm-kpis adm-kpis-4" aria-label="프로젝트 요약">
+        <div className={`adm-kpi ${!closed && p.due_date && p.due_date < today ? "adm-kpi-warn" : ""}`}>
+          <span className="adm-kpi-label">마감</span>
+          <strong className="adm-kpi-value">
+            {p.due_date && !closed ? <DdayBadge date={p.due_date} today={today} warnDays={7} /> : fmtDate(p.due_date)}
+          </strong>
+          <span className="adm-muted">{p.due_date && !closed ? fmtDate(p.due_date) : projectStatusLabels[p.status]}</span>
+        </div>
         <div className="adm-kpi">
-          <span className="adm-kpi-label">진행률</span>
-          <strong className="adm-kpi-value">{progressOf(done, tasks.length)}%</strong>
+          <span className="adm-kpi-label">계약 금액</span>
+          <strong className="adm-kpi-value">{formatWon(contract)}</strong>
           <span className="adm-muted">
             할 일 {done}/{tasks.length}
           </span>
         </div>
         <div className="adm-kpi">
-          <span className="adm-kpi-label">계약 금액</span>
-          <strong className="adm-kpi-value">{formatWon(contract)}</strong>
-        </div>
-        <div className="adm-kpi">
           <span className="adm-kpi-label">입금</span>
-          <strong className="adm-kpi-value">{formatWon(paid)}</strong>
+          <strong className="adm-kpi-value">{paidPercent(p)}%</strong>
+          <span className="adm-muted">{formatWon(paid)}</span>
         </div>
         <div className={`adm-kpi ${contract - paid > 0 ? "adm-kpi-warn" : ""}`}>
           <span className="adm-kpi-label">미수금</span>
@@ -318,300 +435,500 @@ export function ProjectDetailView({ id }: { id: string }) {
         </div>
       </section>
 
-      <div className="adm-detail">
-        <div className="adm-stack-lg">
-          <section className="adm-card">
-            <div className="adm-card-head">
-              <h2>할 일</h2>
-              <Progress value={progressOf(done, tasks.length)} />
-            </div>
-            {tasks.length ? (
-              <ul className="adm-tasks">
-                {tasks.map((task, index) => (
-                  <li key={task.id} className={task.done ? "is-done" : undefined}>
-                    <button
-                      className="adm-check"
-                      aria-pressed={task.done}
-                      aria-label={`${task.title} ${task.done ? "완료 취소" : "완료"}`}
-                      onClick={() => crm.toggleTask(task)}
-                    />
-                    <span className="adm-task-title">
-                      {task.title}
-                      {task.due_date && (
-                        <span className={!task.done && task.due_date < today ? "adm-overdue" : "adm-muted"}>
-                          {" "}
-                          · {fmtDate(task.due_date)}
+      <nav className="adm-tabs" aria-label="프로젝트 메뉴">
+        {TABS.map(([key, label]) => (
+          <button type="button" key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>
+            {label}
+            {counts[key] && <span className="adm-count"> {counts[key]}</span>}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "overview" && (
+        <div className="adm-detail">
+          <div className="adm-stack-lg">
+            <section className="adm-card">
+              <h2 className="adm-card-title">요약</h2>
+              <dl className="adm-dl">
+                <div>
+                  <dt>고객</dt>
+                  <dd>
+                    {client ? (
+                      <AdminLink href={`/admin/clients/${client.id}`}>{client.company || client.name}</AdminLink>
+                    ) : (
+                      "-"
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>원 문의</dt>
+                  <dd>
+                    {inquiry ? (
+                      <AdminLink href={`/admin/inquiries/${inquiry.id}`}>{fmtDate(inquiry.created_at)} 문의</AdminLink>
+                    ) : (
+                      "-"
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>기간</dt>
+                  <dd>
+                    {fmtDate(p.start_date)} ~ {fmtDate(p.due_date)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>하자보수</dt>
+                  <dd>
+                    {p.warranty_until ? (
+                      <>
+                        {fmtDate(p.warranty_until)}까지 <DdayBadge date={p.warranty_until} today={today} />
+                      </>
+                    ) : (
+                      <span className="adm-muted">{p.warranty_months ? `${p.warranty_months}개월 · 마감일·검수일 없음` : "-"}</span>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>입금</dt>
+                  <dd>
+                    <Progress value={paidPercent(p)} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>다음 입금</dt>
+                  <dd>
+                    {nextPayment ? (
+                      <>
+                        {nextPayment.label} {formatWon(nextPayment.amount)}
+                        <span className="adm-sub">
+                          {nextPayment.due_date ? fmtDate(nextPayment.due_date) : "날짜 미정"}
+                          {nextPayment.note ? ` · ${nextPayment.note}` : ""}
                         </span>
-                      )}
-                    </span>
-                    <span className="adm-task-tools">
-                      <button
-                        className="adm-icon-btn"
-                        disabled={index === 0}
-                        aria-label={`${task.title} 위로`}
-                        onClick={() => crm.moveTask(task, "up")}
-                      >
-                        <ArrowUp size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        className="adm-icon-btn"
-                        disabled={index === tasks.length - 1}
-                        aria-label={`${task.title} 아래로`}
-                        onClick={() => crm.moveTask(task, "down")}
-                      >
-                        <ArrowDown size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        className="adm-icon-btn"
-                        aria-label={`${task.title} 삭제`}
-                        onClick={() => crm.deleteTask(task)}
-                      >
-                        <Trash2 size={15} aria-hidden="true" />
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty>할 일을 추가하면 진행률이 계산돼요.</Empty>
-            )}
-            <form
-              className="adm-inline-form adm-add-row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                try {
-                  const { title, due_date } = parseForm(taskShape, form);
-                  crm.addTask(p.id, title, due_date);
-                  form.reset();
-                  (form.elements.namedItem("title") as HTMLInputElement | null)?.focus();
-                } catch (err) {
-                  toast((err as Error).message, "error");
-                }
-              }}
-            >
-              <label className="sr-only" htmlFor="task-title">
-                새 할 일
-              </label>
-              <input id="task-title" name="title" className="adm-input" placeholder="새 할 일" required maxLength={200} />
-              <label className="sr-only" htmlFor="task-due">
-                마감일
-              </label>
-              <input id="task-due" name="due_date" type="date" className="adm-input adm-input-date" />
-              <button className="adm-btn">추가</button>
-            </form>
-          </section>
+                      </>
+                    ) : (
+                      "-"
+                    )}
+                  </dd>
+                </div>
+              </dl>
+              <h3 className="adm-h3">견적서·계약서</h3>
+              {linkedDocs.length ? (
+                <ul className="adm-links">
+                  {linkedDocs.map((d) => (
+                    <li key={d.id}>
+                      <AdminLink href={`/admin/documents/${d.id}`}>
+                        {kindLabels[d.kind]} {documentNumber(d.number, d.version)}
+                      </AdminLink>{" "}
+                      <span className="adm-muted">
+                        · {statusLabel(d.kind, d.status)}
+                        {d.signed_at ? ` ${fmtDate(d.signed_at)}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="adm-muted">
+                  {docs.isPending ? "불러오는 중…" : "연결된 문서가 없어요. 서명된 계약서에서 '프로젝트 만들기'를 누르면 연결돼요."}
+                </p>
+              )}
+            </section>
+          </div>
 
-          <section className="adm-card">
-            <div className="adm-card-head">
-              <h2>입금 일정</h2>
-              <span className="adm-muted">
-                등록 {formatWon(scheduled)} / 계약 {formatWon(contract)}
-              </span>
-            </div>
-            {payments.length ? (
-              <div className="adm-table-wrap">
-                <table className="adm-table adm-table-tight">
-                  <thead>
-                    <tr>
-                      <th scope="col">구분</th>
-                      <th scope="col" className="adm-num">금액</th>
-                      <th scope="col">예정일</th>
-                      <th scope="col">입금</th>
-                      <th scope="col">
-                        <span className="sr-only">삭제</span>
-                      </th>
+          <div className="adm-stack-lg">
+            <section className="adm-card">
+              <h2 className="adm-card-title">정보</h2>
+              <form
+                // Remount when the row changes remotely so defaultValues stay current.
+                key={`${p.id}:${p.name}:${p.status}:${p.type}:${p.start_date}:${p.due_date}:${p.contract_amount}:${p.repo_url}:${p.live_url}:${p.notes}`}
+                className="adm-stack"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    const values = parseForm(projectEditShape, e.currentTarget);
+                    // 하자보수 runs from the due date until a 검수 완료일 is set.
+                    const warranty =
+                      p.warranty_months != null
+                        ? { warranty_until: warrantyUntil({ accepted_on: p.accepted_on, due_date: values.due_date }, p.warranty_months) }
+                        : {};
+                    if (await crm.updateProject(p.id, { ...values, ...warranty })) toast("저장했어요.");
+                  } catch (err) {
+                    toast((err as Error).message, "error");
+                  }
+                }}
+              >
+                <label className="adm-label">
+                  프로젝트명
+                  <input name="name" className="adm-input" defaultValue={p.name} required maxLength={120} />
+                </label>
+                <div className="adm-pair">
+                  <label className="adm-label">
+                    종류
+                    <select name="type" className="adm-input" defaultValue={p.type}>
+                      {PROJECT_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {projectTypeLabels[t]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="adm-label">
+                    상태
+                    <select name="status" className="adm-input" defaultValue={p.status}>
+                      {PROJECT_STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {projectStatusLabels[s]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="adm-pair">
+                  <label className="adm-label">
+                    시작일
+                    <input name="start_date" type="date" className="adm-input" defaultValue={p.start_date ?? ""} />
+                  </label>
+                  <label className="adm-label">
+                    마감일
+                    <input name="due_date" type="date" className="adm-input" defaultValue={p.due_date ?? ""} />
+                  </label>
+                </div>
+                <label className="adm-label">
+                  계약 금액(원)
+                  <input name="contract_amount" inputMode="numeric" className="adm-input" defaultValue={String(contract)} />
+                </label>
+                <label className="adm-label">
+                  저장소 URL
+                  <input name="repo_url" type="url" className="adm-input" defaultValue={p.repo_url ?? ""} placeholder="https://github.com/…" />
+                </label>
+                <label className="adm-label">
+                  라이브 URL
+                  <input name="live_url" type="url" className="adm-input" defaultValue={p.live_url ?? ""} placeholder="https://" />
+                </label>
+                <label className="adm-label">
+                  노트
+                  <textarea name="notes" className="adm-input" rows={6} defaultValue={p.notes ?? ""} />
+                </label>
+                <button className="adm-btn adm-btn-primary">저장</button>
+              </form>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {tab === "schedule" && (
+        <section className="adm-card">
+          <div className="adm-card-head">
+            <h2>일정·마일스톤</h2>
+            <Progress value={progressOf(done, tasks.length)} />
+          </div>
+          {tasks.length ? (
+            <ul className="adm-tasks">
+              {tasks.map((task, index) => (
+                <li key={task.id} className={task.done ? "is-done" : undefined}>
+                  <button
+                    className="adm-check"
+                    aria-pressed={task.done}
+                    aria-label={`${task.title} ${task.done ? "완료 취소" : "완료"}`}
+                    onClick={() => crm.toggleTask(task)}
+                  />
+                  <span className="adm-task-title">
+                    {task.title}
+                    {task.due_date && (
+                      <span className={!task.done && task.due_date < today ? "adm-overdue" : "adm-muted"}>
+                        {" "}
+                        · {fmtDate(task.due_date)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="adm-task-tools">
+                    <button
+                      className="adm-icon-btn"
+                      disabled={index === 0}
+                      aria-label={`${task.title} 위로`}
+                      onClick={() => crm.moveTask(task, "up")}
+                    >
+                      <ArrowUp size={15} aria-hidden="true" />
+                    </button>
+                    <button
+                      className="adm-icon-btn"
+                      disabled={index === tasks.length - 1}
+                      aria-label={`${task.title} 아래로`}
+                      onClick={() => crm.moveTask(task, "down")}
+                    >
+                      <ArrowDown size={15} aria-hidden="true" />
+                    </button>
+                    <button
+                      className="adm-icon-btn"
+                      aria-label={`${task.title} 삭제`}
+                      onClick={() => crm.deleteTask(task)}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>마일스톤(기획 확정, 디자인 검수, 오픈 등)을 날짜와 함께 넣으면 진행률이 계산돼요.</Empty>
+          )}
+          <form
+            className="adm-inline-form adm-add-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              try {
+                const { title, due_date } = parseForm(taskShape, form);
+                crm.addTask(p.id, title, due_date);
+                form.reset();
+                (form.elements.namedItem("title") as HTMLInputElement | null)?.focus();
+              } catch (err) {
+                toast((err as Error).message, "error");
+              }
+            }}
+          >
+            <label className="sr-only" htmlFor="task-title">
+              새 일정
+            </label>
+            <input id="task-title" name="title" className="adm-input" placeholder="새 일정·마일스톤" required maxLength={200} />
+            <label className="sr-only" htmlFor="task-due">
+              날짜
+            </label>
+            <input id="task-due" name="due_date" type="date" className="adm-input adm-input-date" />
+            <button className="adm-btn">추가</button>
+          </form>
+        </section>
+      )}
+
+      {tab === "payments" && (
+        <section className="adm-card">
+          <div className="adm-card-head">
+            <h2>결제 일정</h2>
+            <span className="adm-muted">
+              등록 {formatWon(scheduled)} / 계약 {formatWon(contract)}
+            </span>
+          </div>
+          {payments.length ? (
+            <div className="adm-table-wrap">
+              <table className="adm-table adm-table-tight">
+                <thead>
+                  <tr>
+                    <th scope="col">구분</th>
+                    <th scope="col" className="adm-num">금액</th>
+                    <th scope="col">예정일</th>
+                    <th scope="col">입금</th>
+                    <th scope="col">
+                      <span className="sr-only">삭제</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.map((pay) => (
+                    <tr key={pay.id}>
+                      <td>
+                        {pay.label}
+                        {pay.note && <span className="adm-sub">{pay.note}</span>}
+                      </td>
+                      <td className="adm-num">{formatWon(pay.amount)}</td>
+                      <td className={`adm-nowrap ${!pay.paid_at && pay.due_date && pay.due_date < today ? "adm-overdue" : ""}`}>
+                        {pay.due_date ? fmtDate(pay.due_date) : <span className="adm-muted">미정</span>}
+                      </td>
+                      <td>
+                        <button
+                          className={`adm-btn adm-btn-sm ${pay.paid_at ? "adm-btn-done" : ""}`}
+                          onClick={() => crm.setPaymentPaid(pay, !pay.paid_at)}
+                        >
+                          {pay.paid_at ? `${fmtDate(pay.paid_at)} 입금` : "입금 확인"}
+                        </button>
+                      </td>
+                      <td>
+                        <button
+                          className="adm-icon-btn"
+                          aria-label={`${pay.label} 삭제`}
+                          onClick={() => crm.deletePayment(pay)}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {payments.map((pay) => (
-                      <tr key={pay.id}>
-                        <td>{pay.label}</td>
-                        <td className="adm-num">{formatWon(pay.amount)}</td>
-                        <td className={`adm-nowrap ${!pay.paid_at && pay.due_date && pay.due_date < today ? "adm-overdue" : ""}`}>
-                          {fmtDate(pay.due_date)}
-                        </td>
-                        <td>
-                          <button
-                            className={`adm-btn adm-btn-sm ${pay.paid_at ? "adm-btn-done" : ""}`}
-                            onClick={() => crm.setPaymentPaid(pay, !pay.paid_at)}
-                          >
-                            {pay.paid_at ? `${fmtDate(pay.paid_at)} 입금` : "입금 확인"}
-                          </button>
-                        </td>
-                        <td>
-                          <button
-                            className="adm-icon-btn"
-                            aria-label={`${pay.label} 삭제`}
-                            onClick={() => crm.deletePayment(pay)}
-                          >
-                            <Trash2 size={15} aria-hidden="true" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <Empty>계약금·중도금·잔금 일정을 등록하세요.</Empty>
-            )}
-            <form
-              className="adm-inline-form adm-add-row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                try {
-                  crm.addPayment(p.id, parseForm(paymentShape, form));
-                  form.reset();
-                } catch (err) {
-                  toast((err as Error).message, "error");
-                }
-              }}
-            >
-              <label className="sr-only" htmlFor="pay-label">
-                구분
-              </label>
-              <select id="pay-label" name="label" className="adm-input">
-                {PAYMENT_LABELS.map((label) => (
-                  <option key={label}>{label}</option>
-                ))}
-              </select>
-              <label className="sr-only" htmlFor="pay-amount">
-                금액
-              </label>
-              <input id="pay-amount" name="amount" inputMode="numeric" className="adm-input" placeholder="금액(원)" required />
-              <label className="sr-only" htmlFor="pay-due">
-                예정일
-              </label>
-              <input id="pay-due" name="due_date" type="date" className="adm-input adm-input-date" />
-              <button className="adm-btn">추가</button>
-            </form>
-          </section>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty>선금·중도금·잔금 일정을 등록하세요. 계약서가 서명되면 자동으로 들어와요.</Empty>
+          )}
+          <form
+            className="adm-inline-form adm-add-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              try {
+                crm.addPayment(p.id, parseForm(paymentShape, form));
+                form.reset();
+              } catch (err) {
+                toast((err as Error).message, "error");
+              }
+            }}
+          >
+            <label className="sr-only" htmlFor="pay-label">
+              구분
+            </label>
+            <select id="pay-label" name="label" className="adm-input adm-input-auto">
+              {PAYMENT_LABELS.map((label) => (
+                <option key={label}>{label}</option>
+              ))}
+            </select>
+            <label className="sr-only" htmlFor="pay-amount">
+              금액
+            </label>
+            <input id="pay-amount" name="amount" inputMode="numeric" className="adm-input" placeholder="금액(원)" required />
+            <label className="sr-only" htmlFor="pay-due">
+              예정일
+            </label>
+            <input id="pay-due" name="due_date" type="date" className="adm-input adm-input-date" />
+            <button className="adm-btn">추가</button>
+          </form>
+        </section>
+      )}
 
+      {tab === "vault" && hubBody((h) => <VaultCard projectId={p.id} hub={h} />)}
+      {tab === "links" && hubBody((h) => <LinksCard project={p} hub={h} />)}
+
+      {tab === "infra" && (
+        <div className="adm-stack-lg">
+          {hubBody((h) => <RenewalsCard projectId={p.id} hub={h} />)}
+          <NotesField
+            project={p}
+            field="infra_notes"
+            title="환경·인프라 메모"
+            hint="도메인 등록처, DNS, 호스팅·서버, 배포 방식, 환경 변수 위치. 비밀번호는 계정 탭에 넣어 주세요."
+          />
+        </div>
+      )}
+
+      {tab === "maintenance" && (
+        <div className="adm-stack-lg">
+          <WarrantyCard project={p} today={today} />
+          <NotesField
+            project={p}
+            field="maintenance_notes"
+            title="유지보수 메모"
+            hint="유지보수 계약 여부·범위·월 비용, 하자 접수 내역 등."
+          />
+        </div>
+      )}
+
+      {tab === "log" && (
+        <div className="adm-stack-lg">
+          {hubBody((h) => <NotesCard projectId={p.id} hub={h} />)}
           <section className="adm-card">
             <div className="adm-card-head">
-              <h2>기록</h2>
+              <h2>변경 기록</h2>
             </div>
             <ActivityList entries={activity.data} />
           </section>
         </div>
-
-        <div className="adm-stack-lg">
-          <section className="adm-card">
-            <h2 className="adm-card-title">정보</h2>
-            <dl className="adm-dl adm-dl-compact">
-              <div>
-                <dt>고객</dt>
-                <dd>
-                  {client ? (
-                    <AdminLink href={`/admin/clients/${client.id}`}>{client.company || client.name}</AdminLink>
-                  ) : (
-                    "-"
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>원 문의</dt>
-                <dd>
-                  {inquiry ? (
-                    <AdminLink href={`/admin/inquiries/${inquiry.id}`}>{fmtDate(inquiry.created_at)} 문의</AdminLink>
-                  ) : (
-                    "-"
-                  )}
-                </dd>
-              </div>
-            </dl>
-            <form
-              // Remount when the row changes remotely so defaultValues stay current.
-              key={`${p.id}:${p.name}:${p.status}:${p.type}:${p.start_date}:${p.due_date}:${p.contract_amount}:${p.repo_url}:${p.live_url}:${p.notes}`}
-              className="adm-stack"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  if (await crm.updateProject(p.id, parseForm(projectEditShape, e.currentTarget))) {
-                    toast("저장했어요.");
-                  }
-                } catch (err) {
-                  toast((err as Error).message, "error");
-                }
-              }}
-            >
-              <label className="adm-label">
-                프로젝트명
-                <input name="name" className="adm-input" defaultValue={p.name} required maxLength={120} />
-              </label>
-              <div className="adm-pair">
-                <label className="adm-label">
-                  종류
-                  <select name="type" className="adm-input" defaultValue={p.type}>
-                    {PROJECT_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {projectTypeLabels[t]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="adm-label">
-                  상태
-                  <select name="status" className="adm-input" defaultValue={p.status}>
-                    {PROJECT_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {projectStatusLabels[s]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <div className="adm-pair">
-                <label className="adm-label">
-                  시작일
-                  <input name="start_date" type="date" className="adm-input" defaultValue={p.start_date ?? ""} />
-                </label>
-                <label className="adm-label">
-                  마감일
-                  <input name="due_date" type="date" className="adm-input" defaultValue={p.due_date ?? ""} />
-                </label>
-              </div>
-              <label className="adm-label">
-                계약 금액(원)
-                <input name="contract_amount" inputMode="numeric" className="adm-input" defaultValue={String(contract)} />
-              </label>
-              <label className="adm-label">
-                저장소 URL
-                <input name="repo_url" type="url" className="adm-input" defaultValue={p.repo_url ?? ""} placeholder="https://github.com/…" />
-              </label>
-              <label className="adm-label">
-                라이브 URL
-                <input name="live_url" type="url" className="adm-input" defaultValue={p.live_url ?? ""} placeholder="https://" />
-              </label>
-              <label className="adm-label">
-                노트
-                <textarea name="notes" className="adm-input" rows={8} defaultValue={p.notes ?? ""} />
-              </label>
-              <button className="adm-btn adm-btn-primary">저장</button>
-            </form>
-            {(p.repo_url || p.live_url) && (
-              <ul className="adm-links">
-                {p.repo_url && (
-                  <li>
-                    <a href={p.repo_url} target="_blank" rel="noopener noreferrer">
-                      저장소 열기
-                    </a>
-                  </li>
-                )}
-                {p.live_url && (
-                  <li>
-                    <a href={p.live_url} target="_blank" rel="noopener noreferrer">
-                      라이브 사이트 열기
-                    </a>
-                  </li>
-                )}
-              </ul>
-            )}
-          </section>
-        </div>
-      </div>
+      )}
     </>
+  );
+}
+
+function NotesField({
+  project,
+  field,
+  title,
+  hint,
+}: {
+  project: ProjectRow;
+  field: "infra_notes" | "maintenance_notes";
+  title: string;
+  hint: string;
+}) {
+  const crm = useCrm();
+  const { toast } = useAdmin();
+  const value = project[field] ?? "";
+  return (
+    <section className="adm-card">
+      <h2 className="adm-card-title">{title}</h2>
+      <form
+        key={`${project.id}:${value}`}
+        className="adm-stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const text = String(new FormData(e.currentTarget).get(field) ?? "").trim();
+          if (await crm.updateProject(project.id, { [field]: text || null })) toast("저장했어요.");
+        }}
+      >
+        <p className="adm-muted">{hint}</p>
+        <label className="sr-only" htmlFor={field}>
+          {title}
+        </label>
+        <textarea id={field} name={field} className="adm-input" rows={8} defaultValue={value} maxLength={20000} />
+        <div>
+          <button className="adm-btn adm-btn-primary">저장</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/** 하자보수: 검수 완료일(없으면 마감일) + 기간 → 종료일 (민법식 기간 계산, lib/projects/dates.ts). */
+function WarrantyCard({ project, today }: { project: ProjectRow; today: string }) {
+  const crm = useCrm();
+  const { toast } = useAdmin();
+  const [accepted, setAccepted] = useState(project.accepted_on ?? "");
+  const [months, setMonths] = useState(project.warranty_months == null ? "" : String(project.warranty_months));
+  const n = months === "" ? null : Math.min(120, Math.max(0, Math.round(Number(months) || 0)));
+  const until = warrantyUntil({ accepted_on: accepted || null, due_date: project.due_date }, n);
+  return (
+    <section className="adm-card">
+      <div className="adm-card-head">
+        <h2>하자보수</h2>
+        {project.warranty_until && <DdayBadge date={project.warranty_until} today={today} />}
+      </div>
+      <form
+        className="adm-stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const ok = await crm.updateProject(project.id, {
+            accepted_on: accepted || null,
+            warranty_months: n,
+            warranty_until: until,
+          });
+          if (ok) toast("저장했어요.");
+        }}
+      >
+        <div className="adm-pair">
+          <label className="adm-label">
+            검수 완료일
+            <input type="date" className="adm-input" value={accepted} onChange={(e) => setAccepted(e.target.value)} />
+          </label>
+          <label className="adm-label">
+            기간(개월)
+            <input
+              type="number"
+              min={0}
+              max={120}
+              inputMode="numeric"
+              className="adm-input"
+              value={months}
+              onChange={(e) => setMonths(e.target.value)}
+            />
+          </label>
+        </div>
+        <p className="adm-note">
+          {until ? (
+            <>
+              하자보수 종료일 <strong>{fmtDate(until)}</strong> ({accepted ? "검수 완료일" : "마감일"}부터 {n}개월)
+            </>
+          ) : (
+            "검수 완료일(없으면 마감일)과 기간을 넣으면 종료일이 계산돼요."
+          )}
+        </p>
+        <div>
+          <button className="adm-btn adm-btn-primary">저장</button>
+        </div>
+      </form>
+    </section>
   );
 }

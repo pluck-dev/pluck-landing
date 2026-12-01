@@ -1484,3 +1484,193 @@ a.adm-kpi:hover {
   align-items: center;
   gap: 8px;
 }
+
+/* 프로젝트 허브 (0010): D-day, 알림, 계정 보관함, 링크·갱신·기록 목록 */
+.adm-dday {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sage);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.adm-dday.is-soon {
+  background: #fdf0d7;
+  color: #8a5300;
+}
+.adm-dday.is-over {
+  background: #fdecea;
+  color: #b42318;
+}
+.adm-kpi-value .adm-dday {
+  padding: 2px 10px;
+  font-size: 18px;
+}
+.adm-alerts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.adm-badge-soft {
+  background: var(--sage);
+  color: var(--text-2);
+  font-weight: 500;
+}
+.adm-row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adm-hub-list,
+.adm-vault-list,
+.adm-note-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.adm-hub-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 0;
+}
+.adm-hub-list li + li,
+.adm-vault-list > li + li,
+.adm-note-log li + li {
+  border-top: 1px solid var(--sage);
+}
+.adm-hub-main {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+  gap: 2px;
+}
+.adm-hub-main a {
+  color: var(--blue);
+  font-size: 13px;
+}
+.adm-hub-main .adm-muted {
+  font-size: 12.5px;
+}
+.adm-hub-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.adm-vault-hint {
+  margin: 0 0 6px;
+}
+.adm-vault-list > li {
+  padding: 12px 0;
+}
+.adm-vault-item {
+  display: grid;
+  gap: 8px;
+}
+.adm-vault-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.adm-vault-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 20px;
+  margin: 0;
+}
+.adm-vault-fields dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.adm-vault-fields dd {
+  margin: 2px 0 0;
+  min-width: 0;
+}
+.adm-vault-fields a {
+  color: var(--blue);
+}
+.adm-secret {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #fff7d6;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.adm-secret.is-masked {
+  background: var(--sage);
+  letter-spacing: 0.1em;
+}
+.adm-secret-timer {
+  display: block;
+  font-size: 12px;
+}
+.adm-vault-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.adm-vault-form {
+  margin: 8px 0 12px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f7f8f4;
+}
+.adm-secret-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.adm-vault-log {
+  margin-top: 10px;
+}
+.adm-note-log {
+  margin-top: 14px;
+}
+.adm-note-log li {
+  padding: 10px 0;
+}
+.adm-note-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+}
+.adm-note-log-head .adm-icon-btn {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .adm-vault-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-hub-tools {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .adm-tabs {
+    gap: 5px;
+  }
+  .adm-tabs button {
+    padding: 6px 10px;
+  }
+}
+.adm-form-grid label.adm-check-label {
+  display: inline-flex;
+  align-self: end;
+  min-height: 38px;
+  font-size: 13px;
+  color: var(--ink);
+}

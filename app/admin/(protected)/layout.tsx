@@ -11,14 +11,13 @@ export default async function AdminAppLayout({ children }: { children: React.Rea
   let fixture: Seed | null = null;
   if (admin.fixture) {
     const f = await import("@/lib/crm/fixture");
+    // Clients/projects/tasks/payments/activity come from the fixture project store (seeded
+    // from lib/crm/fixture.ts) so a contract signed in fixture mode shows up as a project.
+    const hub = await (await import("@/lib/projects/store")).fixtureCrmTables();
     fixture = {
       inquiries: f.fixtureInquiries,
-      clients: f.fixtureClients,
-      projects: f.fixtureProjects,
-      tasks: f.fixtureTasks,
-      payments: f.fixturePayments,
       leads: f.fixtureLeads,
-      activity: f.fixtureActivity,
+      ...hub,
     };
   }
   return (

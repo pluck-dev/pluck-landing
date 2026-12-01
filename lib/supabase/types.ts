@@ -1,6 +1,7 @@
 /**
  * Hand-written to match supabase/migrations/0001_crm.sql + 0003_leads.sql + 0004_lead_contacts.sql
- * + 0005_documents.sql + 0006_document_options_annexes.sql + 0007_document_revisions.sql.
+ * + 0005_documents.sql + 0006_document_options_annexes.sql + 0007_document_revisions.sql
+ * + 0010_project_hub.sql.
  * Change both together (or regenerate with `supabase gen types typescript`).
  */
 
@@ -53,7 +54,8 @@ export const PROJECT_STATUSES = [
 ] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
-export const PAYMENT_LABELS = ["계약금", "중도금", "잔금", "유지보수", "기타"] as const;
+/** 0010 added 선금 (the contract wording; rows made from a signed contract use it). */
+export const PAYMENT_LABELS = ["선금", "계약금", "중도금", "잔금", "유지보수", "기타"] as const;
 export type PaymentLabel = (typeof PAYMENT_LABELS)[number];
 
 export const ACTIVITY_ENTITIES = [
@@ -160,6 +162,15 @@ export type ProjectRow = {
   repo_url: string | null;
   live_url: string | null;
   notes: string | null;
+  // 0010 (undefined until the migration is applied → treat as null)
+  /** The signed contract this project was made from / synced with. */
+  contract_id: string | null;
+  warranty_months: number | null;
+  /** 검수 완료일: warranty runs from here (falls back to due_date). */
+  accepted_on: string | null;
+  warranty_until: string | null;
+  infra_notes: string | null;
+  maintenance_notes: string | null;
 };
 
 export type ProjectTaskRow = {
@@ -180,6 +191,11 @@ export type ProjectPaymentRow = {
   amount: number;
   due_date: string | null;
   paid_at: string | null;
+  // 0010
+  note: string | null;
+  /** Contract that created the row (schedule_key = "<contract id>:deposit" | ":balance"). */
+  document_id: string | null;
+  schedule_key: string | null;
 };
 
 /** Outbound prospects. Text columns are kept as scraped (quality 상/중/하, freshness A/B/C). */
@@ -428,6 +444,94 @@ export type DocumentRevisionRow = {
   user_agent: string | null;
 };
 
+// 0010_project_hub.sql: 프로젝트 허브 -------------------------------------------------
+
+export const LINK_KINDS = ["repo", "live", "staging", "admin", "design", "drive", "analytics", "docs", "other"] as const;
+export type LinkKind = (typeof LINK_KINDS)[number];
+
+export type ProjectLinkRow = {
+  id: string;
+  created_at: string;
+  project_id: string;
+  kind: LinkKind;
+  label: string;
+  url: string;
+  sort: number;
+};
+
+export const RENEWAL_KINDS = ["domain", "ssl", "hosting", "app_store", "saas", "other"] as const;
+export type RenewalKind = (typeof RENEWAL_KINDS)[number];
+export type AccountOwner = "client" | "pluck";
+
+export type ProjectRenewalRow = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  project_id: string;
+  kind: RenewalKind;
+  label: string;
+  expires_on: string;
+  auto_renew: boolean;
+  owner: AccountOwner;
+  notes: string | null;
+};
+
+export const NOTE_KINDS = ["meeting", "work", "call", "memo"] as const;
+export type NoteKind = (typeof NOTE_KINDS)[number];
+
+export type ProjectNoteRow = {
+  id: string;
+  created_at: string;
+  project_id: string;
+  author: string;
+  kind: NoteKind;
+  happened_on: string;
+  body: string;
+};
+
+export const CREDENTIAL_SERVICES = [
+  "google",
+  "supabase",
+  "github",
+  "vercel",
+  "aws",
+  "domain",
+  "hosting",
+  "app_store",
+  "other",
+] as const;
+export type CredentialService = (typeof CREDENTIAL_SERVICES)[number];
+
+/** Full row — server only. The browser only ever gets CredentialView (no secret_* columns). */
+export type ProjectCredentialRow = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  project_id: string;
+  service: CredentialService;
+  label: string;
+  login_id: string | null;
+  url: string | null;
+  notes: string | null;
+  owner: AccountOwner;
+  secret_ciphertext: string | null;
+  secret_iv: string | null;
+  secret_tag: string | null;
+  key_version: number | null;
+};
+
+export type CredentialEventAction = "create" | "update" | "delete" | "reveal" | "copy";
+
+export type ProjectCredentialEventRow = {
+  id: string;
+  created_at: string;
+  credential_id: string | null;
+  project_id: string;
+  actor: string;
+  action: CredentialEventAction;
+  detail: Json;
+};
+
 export type DocumentCounterRow = { kind: DocumentKind; year: number; last: number };
 
 /** Insert = Row with server defaults optional. */
@@ -514,6 +618,11 @@ export type Database = {
         DocumentRevisionRow,
         "document_id" | "seq" | "author" | "body_before" | "body_after"
       >;
+      project_links: Table<ProjectLinkRow, "project_id" | "label" | "url">;
+      project_renewals: Table<ProjectRenewalRow, "project_id" | "label" | "expires_on">;
+      project_notes: Table<ProjectNoteRow, "project_id" | "author" | "body">;
+      project_credentials: Table<ProjectCredentialRow, "project_id" | "label">;
+      project_credential_events: Table<ProjectCredentialEventRow, "project_id" | "actor" | "action">;
     };
     Views: { [_ in never]: never };
     Functions: {

@@ -1,4 +1,5 @@
 import "server-only";
+import { PAYMENT_0010_DEFAULTS, PROJECT_0010_DEFAULTS } from "./constants";
 import type {
   ActivityLogRow,
   ClientRow,
@@ -117,6 +118,7 @@ export const fixtureProjects: ProjectRow[] = [
     repo_url: "https://github.com/example/demo",
     live_url: null,
     notes: "2차 디자인 검수 대기",
+    ...PROJECT_0010_DEFAULTS,
   },
   {
     id: "00000000-0000-4000-a000-000000000002",
@@ -133,6 +135,7 @@ export const fixtureProjects: ProjectRow[] = [
     repo_url: null,
     live_url: null,
     notes: null,
+    ...PROJECT_0010_DEFAULTS,
   },
 ];
 
@@ -160,6 +163,7 @@ export const fixturePayments: ProjectPaymentRow[] = [
     amount: 9000000,
     due_date: date(-30),
     paid_at: date(-29),
+    ...PAYMENT_0010_DEFAULTS,
   },
   {
     id: "00000000-0000-4000-c000-000000000002",
@@ -169,6 +173,7 @@ export const fixturePayments: ProjectPaymentRow[] = [
     amount: 9000000,
     due_date: date(6),
     paid_at: null,
+    ...PAYMENT_0010_DEFAULTS,
   },
   {
     id: "00000000-0000-4000-c000-000000000003",
@@ -178,6 +183,7 @@ export const fixturePayments: ProjectPaymentRow[] = [
     amount: 2250000,
     due_date: date(2),
     paid_at: null,
+    ...PAYMENT_0010_DEFAULTS,
   },
 ];
 

@@ -79,12 +79,13 @@ import {
   type DraftInput,
 } from "./documents-actions";
 import { compare } from "./hooks";
-import { navigate, useAdmin, useTable } from "./store";
+import { projectFromContract } from "./projects-actions";
+import { navigate, upsertRow, useAdmin, useTable } from "./store";
 import { AdminLink, Empty, fmtDate, fmtDateTime, PageHead, SkeletonRows, SortTh } from "./ui";
 
 const DOCS_KEY = ["documents"] as const;
 
-function useDocuments() {
+export function useDocuments() {
   return useQuery({
     queryKey: DOCS_KEY,
     queryFn: async () => {
@@ -819,6 +820,7 @@ function Editor({
   const successor = doc?.superseded_by ? all.find((d) => d.id === doc.superseded_by) : null;
   const predecessor = doc?.supersedes_id ? all.find((d) => d.id === doc.supersedes_id) : null;
   const clientProjects = (projects.data ?? []).filter((p) => !form.client_id || p.client_id === form.client_id);
+  const linkedProject = doc?.project_id ? (projects.data ?? []).find((p) => p.id === doc.project_id) : undefined;
 
   const refresh = () => qc.invalidateQueries({ queryKey: DOCS_KEY });
 
@@ -903,6 +905,20 @@ function Editor({
       toast("계약서 초안을 만들었어요. 조항을 검토해 주세요.");
     });
 
+  // 0010: a signed contract opens (or first creates) its project — same sync as signing.
+  const doProject = () =>
+    run(async () => {
+      if (!doc) return;
+      const r = await projectFromContract(doc.id);
+      if (!r.ok) throw new Error(r.error);
+      upsertRow(qc, "projects", r.project);
+      if (r.client) upsertRow(qc, "clients", r.client);
+      for (const pay of r.payments) upsertRow(qc, "payments", pay);
+      await refresh();
+      navigate(`/admin/projects/${r.project.id}`);
+      toast(r.created ? "프로젝트를 만들었어요. 일정·결제가 계약서대로 들어갔어요." : r.applied ? "계약 내용을 프로젝트에 반영했어요." : "프로젝트를 열었어요.");
+    });
+
   const doDelete = () =>
     run(async () => {
       if (!doc || !window.confirm("작성 중인 문서를 삭제할까요?")) return;
@@ -946,6 +962,11 @@ function Editor({
             계약서 만들기
           </button>
         )}
+        {doc?.kind === "contract" && doc.status === "signed" && (
+          <button type="button" className="adm-btn adm-btn-primary" onClick={doProject} disabled={busy}>
+            {doc.project_id ? "프로젝트 열기" : "프로젝트 만들기"}
+          </button>
+        )}
         {doc && <DuplicateButton doc={doc} />}
         {doc && doc.status !== "draft" && !doc.superseded_by && (
           <button type="button" className="adm-btn" onClick={doVersion} disabled={busy}>
@@ -974,8 +995,13 @@ function Editor({
         )}
       </PageHead>
 
-      {(successor || predecessor || quote || contracts.length > 0) && (
+      {(successor || predecessor || quote || contracts.length > 0 || linkedProject) && (
         <p className="adm-note adm-doc-links">
+          {linkedProject && (
+            <>
+              프로젝트 <AdminLink href={`/admin/projects/${linkedProject.id}`}>{linkedProject.name}</AdminLink>
+            </>
+          )}
           {predecessor && (
             <>
               이전 버전 <AdminLink href={`/admin/documents/${predecessor.id}`}>{documentNumber(predecessor.number, predecessor.version)}</AdminLink>

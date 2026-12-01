@@ -5,7 +5,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
-import { documentPasscode, isExpired } from "@/lib/documents/format";
+import { documentPasscode, isExpired, todayKst } from "@/lib/documents/format";
 import { isMultiOption, optionsOf, selectedOf } from "@/lib/documents/options";
 import { publicRepo } from "@/lib/documents/repo";
 import {
@@ -15,6 +15,8 @@ import {
   revisionError,
   REVISION_MEMO_MAX,
 } from "@/lib/documents/revisions";
+import { syncProjectFromContract } from "@/lib/projects/contract";
+import { publicProjectStore } from "@/lib/projects/store";
 import type { SelectedOption } from "@/lib/supabase/types";
 import {
   clientIp,
@@ -159,6 +161,16 @@ export async function signDocument(token: string, raw: unknown): Promise<SignRes
     user_agent: userAgent,
     detail: { signer: data.name, hash: finalHash, ...(selected ? { option: selected.name } : {}) },
   });
+  // 0010: a signed contract becomes (or updates) its project. Never fails the signature —
+  // the admin "프로젝트 만들기" button runs the same idempotent sync later.
+  if (updated.kind === "contract") {
+    const projects = publicProjectStore();
+    if (projects) {
+      await syncProjectFromContract(projects, repo, updated, "system:contract-sign", todayKst()).catch((error) =>
+        console.error("[projects] contract → project failed", error instanceof Error ? error.message : error),
+      );
+    }
+  }
   after(() => notifyDocument(updated, "signed", data.title ? `${data.title} ${data.name}` : data.name));
   return { ok: true };
 }

@@ -541,3 +541,23 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - /d/[token] 의 generateMetadata 가 종류(견적서/계약서)만 드러내는 OG 카드를 준다(public/og/{quote,contract,document}.png, 1200x630). 제목·고객·번호·금액은 게이트 뒤라 미리보기에 절대 넣지 않는다. draft·없는 토큰은 중립 "문서" 카드.
 - 카카오톡은 URL별로 미리보기를 캐시 → 이미 공유한 링크는 예전 카드가 남는다(카카오 공유 디버거에서 초기화 가능).
 - 카드 이미지는 Paperlogy로 HTML 렌더 후 스크린샷(C:\Temp\og.cjs). 문구 바꾸면 다시 렌더.
+
+# 프로젝트 허브(0010): 계약서 서명 → 프로젝트 자동 생성, 계정 보관함(AES-GCM, PROJECT_VAULT_KEY), 링크·갱신·작업 기록, 하자보수 기간 계산
+
+## 구조와 WHY (2026-12-01, 오너: "계약서가 승인되면 프로젝트관리에서 프로젝트 관리까지… 아이디·비밀번호 다 보관해서 프로젝트별로")
+- 서명 → 프로젝트 = lib/projects/contract.ts syncProjectFromContract. 호출처 2곳: app/d/[token]/actions.ts signDocument(서명 저장 **후**, service role, 실패해도 서명은 성공 — catch 후 로그만) + 관리자 계약서 화면 "프로젝트 만들기/열기"(projects-actions.ts projectFromContract, 이미 서명된 옛 계약서 백필용). DB 함수가 아니라 TS 인 이유: 픽스처 저장소에서도 같은 코드가 돌아야 해서(문서 모듈과 같은 판단).
+- 멱등성: projects.contract_id **unique index** + project_payments.schedule_key("<계약서id>:deposit|balance") unique. 계약 내용(기간·금액·하자보수·상태·결제 행)은 "이 계약서가 이 프로젝트를 처음 만날 때"(project.contract_id !== doc.id)만 반영 → 이후 버튼은 그냥 열기(오너 수정값 안 덮음). 새 버전 계약서 재서명은 옛 계약서의 **미입금** 행을 넘겨받고, 이미 입금된 종류는 다시 안 만듦.
+- 프로젝트 찾는 순서: contract_id = 이 계약서 → documents.project_id(수동 연결) → 이전 버전(supersedes_id)의 project → 원본 견적서의 project → 없으면 새로(고객은 doc.client_id → 견적 client_id → 이메일(소문자) 일치 → 새 고객). 계약서·견적서의 project_id/client_id 도 채움(0005 가드는 서명 후에도 이 두 칸 변경 허용).
+- 상태 규칙: 기획/계약일 때만 바꿈. 시작일이 미래면 'contract'(착수 전), 아니면 'in_progress'. 진행/검수/완료 등은 그대로.
+- 결제: 선금 = round(total(VAT 포함) × deposit_percent), 기한 서명일(KST)+7, note "선금 N% · 계약일로부터 7일 이내". 잔금 = 나머지, 기한 term_end(없으면 null), note "검수 완료 후 7일". 100% 면 선금만, 0% 면 잔금만. deposit_percent 출처 = options.deposit_percent → 결제 문구 → 500만원 규칙. **'선금' 라벨은 0010 이 label check 에 추가**(그래서 drop constraint 있음).
+- 하자보수 종료일 = lib/projects/dates.ts periodEnd(검수 완료일 없으면 마감일, N개월) — 민법 160조식(해당일 전날, 해당일 없는 달은 말일: 11-30+3개월 → 02-28). 오버뷰에서 마감일 바꾸면 warranty_until 도 다시 계산.
+- 계정 보관함: secret 만 앱에서 AES-256-GCM(lib/projects/vault-crypto.ts, iv 12B 매번 새로, AAD = project_id+credential_id → 다른 행에 붙인 암호문은 안 열림). DB check 가 base64/iv/tag 모양을 강제해서 평문 저장 불가(NULL 부분 통과 방지로 coalesce — 처음엔 NULL 이 check 를 통과했음). login_id·url·notes 는 **평문**(목록·검색용, UI 에 "메모는 암호화 안 돼요" 표시). 목록 쿼리는 CREDENTIAL_LIST_COLUMNS 만 select → 암호문도 브라우저로 안 감. 복호화는 revealCredential 한 곳(getAdmin 재검사 → 복호화 → 감사 행 insert 성공해야 값 반환). 화면은 20초 뒤/탭 숨김 시 state 에서 지움. 키 없으면 저장·보기 전부 거부(평문 폴백 없음), 목록 이름은 보임.
+- project_credential_events = append-only(트리거가 update/delete 거부, authenticated 는 select/insert 만). FK 없음 → 계정·프로젝트 지워도 기록 남음. detail 엔 label/service/changed 만, 값 절대 X.
+- 허브 탭(?tab=, replaceState): 개요·일정(project_tasks 재사용)·결제(project_payments)·계정·링크·인프라·갱신·하자보수·기록. tasks/payments/projects 칸(인프라·유지보수 메모, 하자보수)은 기존처럼 브라우저 직접 쓰기(useCrm) → **픽스처 모드에선 저장 불가(기존 동작)**. links/renewals/notes/credentials 는 서버 액션(픽스처에서도 동작). 목록 알림: 미입금 지남·만료·갱신 D-30·하자보수 D-30(WARN_DAYS).
+
+## 함정
+- 픽스처: lib/projects/store.ts 가 OS temp 의 pluck-projects-fixture.json(lib/crm/fixture.ts 로 시드)을 쓰고, 픽스처 모드 layout 은 clients/projects/tasks/payments/activity 를 **이 파일에서** 읽는다. 데모 데이터가 이상하면 이 파일 삭제.
+- Next 서버 액션은 클라이언트당 **직렬** 실행 → 프로젝트 상세는 loadDocuments·loadProjectHub·loadRenewals 가 줄 서서 옴(e2e 는 텍스트 대기 필요).
+- PROJECT_VAULT_KEY 를 바꾸거나 잃으면 기존 비밀번호 전부 못 엶(키 순환 미구현, key_version=1 만 저장). 값은 비밀번호 관리자에도 보관.
+- 0010 적용 전 배포되면: 허브 탭은 "0010 적용" 안내, 서명 시 프로젝트 생성은 로그만 남기고 실패(서명은 정상) → 적용 후 계약서의 "프로젝트 만들기"로 복구.
+- 확인 도구: C:\Temp\pluck-docs4 — setup.sh <db>(stub+0001~0009, 0010 두 번), t10.sql(28개: label/unique/평문 거부/append-only/RLS), e2e10.mjs(픽스처 80개 + PHASE=nokey 9개), out/ 스크린샷. `npm test` = test/project-hub.test.mjs(암호 왕복·변조·기간 계산).
