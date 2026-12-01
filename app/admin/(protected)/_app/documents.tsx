@@ -1075,24 +1075,24 @@ function Editor({
                   연락처
                   <input className="adm-input" value={form.recipient_phone} maxLength={40} onChange={(e) => set("recipient_phone", e.target.value)} />
                 </label>
-                {form.kind === "quote" && (
-                  <label className="adm-span-2">
-                    사업자등록번호
-                    <input
-                      className="adm-input"
-                      value={form.recipient_business_number}
-                      maxLength={20}
-                      inputMode="numeric"
-                      placeholder="000-00-00000"
-                      onChange={(e) => set("recipient_business_number", e.target.value)}
-                    />
-                    <span className="adm-muted">
-                      {businessDigits(form.recipient_business_number)
+                <label className="adm-span-2">
+                  사업자등록번호
+                  <input
+                    className="adm-input"
+                    value={form.recipient_business_number}
+                    maxLength={20}
+                    inputMode="numeric"
+                    placeholder="000-00-00000"
+                    onChange={(e) => set("recipient_business_number", e.target.value)}
+                  />
+                  <span className="adm-muted">
+                    {form.kind === "contract"
+                      ? "계약서의 갑(발주자) 칸에 들어가요. 열람 비밀번호는 계약서라 보낸 날짜 8자리예요."
+                      : businessDigits(form.recipient_business_number)
                         ? "열람 비밀번호가 이 사업자등록번호 10자리가 돼요."
                         : "입력하면 열람 비밀번호가 사업자등록번호가 돼요. 비워 두면 보낸 날짜 8자리예요."}
-                    </span>
-                  </label>
-                )}
+                  </span>
+                </label>
                 {form.kind === "contract" && (
                   <label className="adm-span-2">
                     주소

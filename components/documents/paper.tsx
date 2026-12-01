@@ -193,6 +193,7 @@ export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: 
                 company={doc.recipient_company || doc.recipient_name}
                 person={client ? signerLine(client) : doc.recipient_name}
                 address={doc.recipient_address}
+                bizNo={doc.recipient_business_number ?? ""}
                 image={client?.image ?? null}
                 signedAt={client?.signed_at ?? null}
               />
