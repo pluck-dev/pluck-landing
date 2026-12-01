@@ -16,8 +16,10 @@ import {
   PageHead,
   ProjectBadge,
   Progress,
+  Section,
   SkeletonRows,
   SortTh,
+  Toolbar,
 } from "./ui";
 
 type SortKey = "created_at" | "customer" | "email" | "projectCount";
@@ -39,23 +41,26 @@ export function ClientListView() {
 
   return (
     <>
-      <PageHead title="고객 관리">
-        <input
-          className="adm-input adm-search-input"
-          type="search"
-          value={list.q}
-          onChange={(e) => list.setQ(e.target.value)}
-          placeholder="이름, 회사, 이메일, 연락처 검색  ( / )"
-          aria-label="고객 검색"
-          data-admin-search
-        />
-      </PageHead>
+      <PageHead title="고객 관리" />
+      <Toolbar
+        end={
+          <input
+            className="adm-input adm-search-input"
+            type="search"
+            value={list.q}
+            onChange={(e) => list.setQ(e.target.value)}
+            placeholder="이름, 회사, 이메일, 연락처 검색  ( / )"
+            aria-label="고객 검색"
+            data-admin-search
+          />
+        }
+      />
 
       {isPending ? (
         <SkeletonRows cols={4} />
       ) : rows.length ? (
         <div className="adm-table-wrap">
-          <table className="adm-table adm-table-dense">
+          <table className="adm-table adm-table-dense adm-table-cards">
             <thead>
               <tr>
                 <SortTh label="고객" k="customer" sort={list.sort} onSort={list.onSort} />
@@ -67,18 +72,18 @@ export function ClientListView() {
             <tbody>
               {rows.map((c) => (
                 <tr key={c.id}>
-                  <td>
+                  <td className="adm-cell-main">
                     <AdminLink href={`/admin/clients/${c.id}`} className="adm-strong-link">
                       {c.company || c.name}
                     </AdminLink>
                     {c.company && <span className="adm-sub">{c.name}</span>}
                   </td>
-                  <td>
+                  <td data-label="연락처">
                     {c.email || "-"}
                     {c.phone && <span className="adm-sub">{c.phone}</span>}
                   </td>
-                  <td className="adm-num">{c.projectCount}</td>
-                  <td className="adm-nowrap adm-muted">{fmtDate(c.created_at)}</td>
+                  <td className="adm-num" data-label="프로젝트">{c.projectCount}</td>
+                  <td className="adm-nowrap adm-muted" data-label="등록">{fmtDate(c.created_at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -161,13 +166,14 @@ export function ClientDetailView({ id }: { id: string }) {
 
       <div className="adm-detail">
         <div className="adm-stack-lg">
-          <section className="adm-card">
-            <div className="adm-card-head">
-              <h2>프로젝트</h2>
+          <Section
+            title="프로젝트"
+            actions={
               <span className="adm-muted">
                 계약 {formatWon(contract)} · 입금 {formatWon(paid)}
               </span>
-            </div>
+            }
+          >
             {projects.length ? (
               <ul className="adm-rows">
                 {projects.map((p) => (
@@ -192,19 +198,15 @@ export function ClientDetailView({ id }: { id: string }) {
               <summary>이 고객의 프로젝트 추가</summary>
               <NewProjectForm clientId={c.id} />
             </details>
-          </section>
+          </Section>
 
-          <section className="adm-card">
-            <div className="adm-card-head">
-              <h2>기록</h2>
-            </div>
+          <Section title="기록">
             <ActivityList entries={activity.data} />
-          </section>
+          </Section>
         </div>
 
         <div className="adm-stack-lg">
-          <section className="adm-card">
-            <h2 className="adm-card-title">고객 정보</h2>
+          <Section title="고객 정보">
             <form
               key={`${c.id}:${c.name}:${c.company}:${c.email}:${c.phone}:${c.memo}`}
               className="adm-stack"
@@ -240,7 +242,7 @@ export function ClientDetailView({ id }: { id: string }) {
               <button className="adm-btn adm-btn-primary">저장</button>
             </form>
             <p className="adm-footnote">등록 {fmtDate(c.created_at)}</p>
-          </section>
+          </Section>
         </div>
       </div>
     </>

@@ -27,8 +27,12 @@ import {
   InquiryBadge,
   PageHead,
   ProjectBadge,
+  Section,
   SkeletonRows,
   SortTh,
+  StatusSelect,
+  statusTone,
+  Toolbar,
 } from "./ui";
 
 type SortKey = "created_at" | "customer" | "project_type" | "budget" | "status";
@@ -62,30 +66,34 @@ export function InquiryListView() {
 
   return (
     <>
-      <PageHead title="문의 관리">
-        <input
-          className="adm-input adm-search-input"
-          type="search"
-          value={list.q}
-          onChange={(e) => list.setQ(e.target.value)}
-          placeholder="이름, 회사, 이메일, 내용 검색  ( / )"
-          aria-label="문의 검색"
-          data-admin-search
+      <PageHead title="문의 관리" />
+      <Toolbar
+        end={
+          <input
+            className="adm-input adm-search-input"
+            type="search"
+            value={list.q}
+            onChange={(e) => list.setQ(e.target.value)}
+            placeholder="이름, 회사, 이메일, 내용 검색  ( / )"
+            aria-label="문의 검색"
+            data-admin-search
+          />
+        }
+      >
+        <FilterTabs
+          current={list.status}
+          options={INQUIRY_STATUSES.map((s) => [s, inquiryStatusLabels[s]] as const)}
+          counts={counts}
+          total={all.length}
+          onChange={list.setStatus}
         />
-      </PageHead>
-      <FilterTabs
-        current={list.status}
-        options={INQUIRY_STATUSES.map((s) => [s, inquiryStatusLabels[s]] as const)}
-        counts={counts}
-        total={all.length}
-        onChange={list.setStatus}
-      />
+      </Toolbar>
 
       {isPending ? (
         <SkeletonRows cols={5} />
       ) : rows.length ? (
         <div className="adm-table-wrap">
-          <table className="adm-table adm-table-dense">
+          <table className="adm-table adm-table-dense adm-table-cards">
             <thead>
               <tr>
                 <SortTh label="접수" k="created_at" sort={list.sort} onSort={list.onSort} />
@@ -98,8 +106,8 @@ export function InquiryListView() {
             <tbody>
               {rows.map((inq) => (
                 <tr key={inq.id} className={inq.status === "new" ? "is-new" : undefined}>
-                  <td className="adm-nowrap adm-muted">{fmtDateTime(inq.created_at)}</td>
-                  <td>
+                  <td className="adm-nowrap adm-muted" data-label="접수">{fmtDateTime(inq.created_at)}</td>
+                  <td className="adm-cell-main">
                     <AdminLink href={`/admin/inquiries/${inq.id}`} className="adm-strong-link">
                       {inq.company || inq.name}
                     </AdminLink>
@@ -108,10 +116,10 @@ export function InquiryListView() {
                       {inq.email || inq.phone}
                     </span>
                   </td>
-                  <td>{projectTypeLabels[inq.project_type]}</td>
-                  <td className="adm-nowrap">{inq.budget ? budgetLabels[inq.budget] : "-"}</td>
-                  <td>
-                    <StatusSelect
+                  <td data-label="종류">{projectTypeLabels[inq.project_type]}</td>
+                  <td className="adm-nowrap" data-label="예산">{inq.budget ? budgetLabels[inq.budget] : "-"}</td>
+                  <td data-label="상태">
+                    <InquiryStatusSelect
                       value={inq.status}
                       label={`${inq.company || inq.name} 상태`}
                       onChange={(s) => crm.setInquiryStatus(inq.id, s)}
@@ -130,28 +138,28 @@ export function InquiryListView() {
   );
 }
 
-function StatusSelect({
+const inquiryStatusOptions = INQUIRY_STATUSES.map((s) => [s, inquiryStatusLabels[s]] as const);
+
+function InquiryStatusSelect({
   value,
   label,
   onChange,
+  large,
 }: {
   value: InquiryStatus;
   label: string;
   onChange: (s: InquiryStatus) => void;
+  large?: boolean;
 }) {
   return (
-    <select
-      className={`adm-status-select adm-st-${value}`}
+    <StatusSelect
       value={value}
-      aria-label={label}
-      onChange={(e) => onChange(e.target.value as InquiryStatus)}
-    >
-      {INQUIRY_STATUSES.map((s) => (
-        <option key={s} value={s}>
-          {inquiryStatusLabels[s]}
-        </option>
-      ))}
-    </select>
+      label={label}
+      options={inquiryStatusOptions}
+      tone={(s) => statusTone("inquiry", s)}
+      onChange={onChange}
+      large={large}
+    />
   );
 }
 
@@ -183,7 +191,7 @@ export function InquiryDetailView({ id }: { id: string }) {
 
   return (
     <>
-      <PageHead title={inq.company || inq.name}>
+      <PageHead title={inq.company || inq.name} meta={<InquiryBadge status={inq.status} />}>
         <AdminLink className="adm-btn adm-btn-ghost" href="/admin/inquiries">
           목록
         </AdminLink>
@@ -191,11 +199,7 @@ export function InquiryDetailView({ id }: { id: string }) {
 
       <div className="adm-detail">
         <div className="adm-stack-lg">
-          <section className="adm-card">
-            <div className="adm-card-head">
-              <h2>문의 내용</h2>
-              <InquiryBadge status={inq.status} />
-            </div>
+          <Section title="문의 내용">
             <dl className="adm-dl">
               {rows.map(([label, value]) => (
                 <div key={label}>
@@ -301,28 +305,24 @@ export function InquiryDetailView({ id }: { id: string }) {
                 </div>
               )}
             </dl>
-          </section>
+          </Section>
 
-          <section className="adm-card">
-            <div className="adm-card-head">
-              <h2>기록</h2>
-            </div>
+          <Section title="기록">
             <ActivityList entries={activity.data} />
-          </section>
+          </Section>
         </div>
 
         <div className="adm-stack-lg">
-          <section className="adm-card">
-            <h2 className="adm-card-title">상태</h2>
-            <StatusSelect
+          <Section title="상태">
+            <InquiryStatusSelect
               value={inq.status}
               label="상태"
               onChange={(s) => crm.setInquiryStatus(inq.id, s)}
+              large
             />
-          </section>
+          </Section>
 
-          <section className="adm-card">
-            <h2 className="adm-card-title">메모</h2>
+          <Section title="메모">
             <form
               key={inq.id}
               className="adm-stack"
@@ -349,10 +349,9 @@ export function InquiryDetailView({ id }: { id: string }) {
               />
               <button className="adm-btn">메모 저장</button>
             </form>
-          </section>
+          </Section>
 
-          <section className="adm-card">
-            <h2 className="adm-card-title">프로젝트</h2>
+          <Section title="프로젝트">
             {projects.length ? (
               <ul className="adm-rows">
                 {projects.map((p) => (
@@ -375,7 +374,7 @@ export function InquiryDetailView({ id }: { id: string }) {
                 </button>
               </div>
             )}
-          </section>
+          </Section>
         </div>
       </div>
     </>

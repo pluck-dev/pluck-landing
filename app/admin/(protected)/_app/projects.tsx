@@ -37,12 +37,19 @@ import {
   fmtDate,
   PageHead,
   ProjectBadge,
+  Kpi,
   Progress,
+  Section,
   SkeletonRows,
   SortTh,
+  StatusSelect,
+  statusTone,
+  Toolbar,
 } from "./ui";
 
 type SortKey = "created_at" | "name" | "status" | "progress" | "due_date" | "paid" | "contract_amount" | "outstanding";
+
+const projectStatusOptions = PROJECT_STATUSES.map((s) => [s, projectStatusLabels[s]] as const);
 
 export function ProjectStatusSelect({
   value,
@@ -54,18 +61,13 @@ export function ProjectStatusSelect({
   onChange: (s: ProjectStatus) => void;
 }) {
   return (
-    <select
-      className={`adm-status-select adm-ps-${value}`}
+    <StatusSelect
       value={value}
-      aria-label={label}
-      onChange={(e) => onChange(e.target.value as ProjectStatus)}
-    >
-      {PROJECT_STATUSES.map((s) => (
-        <option key={s} value={s}>
-          {projectStatusLabels[s]}
-        </option>
-      ))}
-    </select>
+      label={label}
+      options={projectStatusOptions}
+      tone={(s) => statusTone("project", s)}
+      onChange={onChange}
+    />
   );
 }
 
@@ -216,30 +218,34 @@ export function ProjectListView() {
 
   return (
     <>
-      <PageHead title="프로젝트 관리">
-        <input
-          className="adm-input adm-search-input"
-          type="search"
-          value={list.q}
-          onChange={(e) => list.setQ(e.target.value)}
-          placeholder="프로젝트, 고객, 노트 검색  ( / )"
-          aria-label="프로젝트 검색"
-          data-admin-search
+      <PageHead title="프로젝트 관리" />
+      <Toolbar
+        end={
+          <input
+            className="adm-input adm-search-input"
+            type="search"
+            value={list.q}
+            onChange={(e) => list.setQ(e.target.value)}
+            placeholder="프로젝트, 고객, 노트 검색  ( / )"
+            aria-label="프로젝트 검색"
+            data-admin-search
+          />
+        }
+      >
+        <FilterTabs
+          current={list.status}
+          options={projectStatusOptions}
+          counts={counts}
+          total={all.length}
+          onChange={list.setStatus}
         />
-      </PageHead>
-      <FilterTabs
-        current={list.status}
-        options={PROJECT_STATUSES.map((s) => [s, projectStatusLabels[s]] as const)}
-        counts={counts}
-        total={all.length}
-        onChange={list.setStatus}
-      />
+      </Toolbar>
 
       {isPending ? (
         <SkeletonRows cols={7} />
       ) : rows.length ? (
         <div className="adm-table-wrap">
-          <table className="adm-table adm-table-dense">
+          <table className="adm-table adm-table-dense adm-table-cards">
             <thead>
               <tr>
                 <SortTh label="프로젝트" k="name" sort={list.sort} onSort={list.onSort} />
@@ -257,7 +263,7 @@ export function ProjectListView() {
                 const alerts = projectAlerts(p, payments.data ?? [], renewals.data ?? [], today);
                 return (
                   <tr key={p.id}>
-                    <td>
+                    <td className="adm-cell-main">
                       <AdminLink href={`/admin/projects/${p.id}`} className="adm-strong-link">
                         {p.name}
                       </AdminLink>
@@ -265,17 +271,17 @@ export function ProjectListView() {
                         {p.client ? p.client.company || p.client.name : "-"} · {projectTypeLabels[p.type]}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="상태">
                       <ProjectStatusSelect
                         value={p.status}
                         label={`${p.name} 상태`}
                         onChange={(s) => crm.setProjectStatus(p.id, s)}
                       />
                     </td>
-                    <td>
+                    <td data-label="진행률">
                       <Progress value={progressOf(p.taskDone, p.taskTotal)} />
                     </td>
-                    <td className="adm-nowrap">
+                    <td className="adm-nowrap" data-label="마감">
                       {fmtDate(p.due_date)}
                       {!closed && p.due_date && (
                         <>
@@ -284,14 +290,16 @@ export function ProjectListView() {
                         </>
                       )}
                     </td>
-                    <td>
-                      <Progress value={paidPercent(p)} />
-                      <span className="adm-sub">계약 {formatWon(p.contract_amount)}</span>
+                    <td data-label="입금">
+                      <span>
+                        <Progress value={paidPercent(p)} />
+                        <span className="adm-sub">계약 {formatWon(p.contract_amount)}</span>
+                      </span>
                     </td>
-                    <td className="adm-num">
+                    <td className="adm-num" data-label="미수금">
                       {formatWon(Math.max(0, Number(p.contract_amount) - Number(p.paid_amount)))}
                     </td>
-                    <td>
+                    <td data-label="알림">
                       {alerts.length ? (
                         <span className="adm-alerts">
                           {alerts.map((a) => (
@@ -402,44 +410,29 @@ export function ProjectDetailView({ id }: { id: string }) {
 
   return (
     <>
-      <PageHead title={p.name}>
-        <ProjectBadge status={p.status} />
+      <PageHead title={p.name} meta={<ProjectBadge status={p.status} />}>
         <AdminLink className="adm-btn adm-btn-ghost" href="/admin/projects">
           목록
         </AdminLink>
       </PageHead>
 
       <section className="adm-kpis adm-kpis-4" aria-label="프로젝트 요약">
-        <div className={`adm-kpi ${!closed && p.due_date && p.due_date < today ? "adm-kpi-warn" : ""}`}>
-          <span className="adm-kpi-label">마감</span>
-          <strong className="adm-kpi-value">
-            {p.due_date && !closed ? <DdayBadge date={p.due_date} today={today} warnDays={7} /> : fmtDate(p.due_date)}
-          </strong>
-          <span className="adm-muted">{p.due_date && !closed ? fmtDate(p.due_date) : projectStatusLabels[p.status]}</span>
-        </div>
-        <div className="adm-kpi">
-          <span className="adm-kpi-label">계약 금액</span>
-          <strong className="adm-kpi-value">{formatWon(contract)}</strong>
-          <span className="adm-muted">
-            할 일 {done}/{tasks.length}
-          </span>
-        </div>
-        <div className="adm-kpi">
-          <span className="adm-kpi-label">입금</span>
-          <strong className="adm-kpi-value">{paidPercent(p)}%</strong>
-          <span className="adm-muted">{formatWon(paid)}</span>
-        </div>
-        <div className={`adm-kpi ${contract - paid > 0 ? "adm-kpi-warn" : ""}`}>
-          <span className="adm-kpi-label">미수금</span>
-          <strong className="adm-kpi-value">{formatWon(Math.max(0, contract - paid))}</strong>
-        </div>
+        <Kpi
+          label="마감"
+          tone={!closed && p.due_date && p.due_date < today ? "warn" : undefined}
+          value={p.due_date && !closed ? <DdayBadge date={p.due_date} today={today} warnDays={7} /> : fmtDate(p.due_date)}
+          sub={p.due_date && !closed ? fmtDate(p.due_date) : projectStatusLabels[p.status]}
+        />
+        <Kpi label="계약 금액" value={formatWon(contract)} sub={`할 일 ${done}/${tasks.length}`} />
+        <Kpi label="입금" value={`${paidPercent(p)}%`} sub={formatWon(paid)} />
+        <Kpi label="미수금" tone={contract - paid > 0 ? "warn" : undefined} value={formatWon(Math.max(0, contract - paid))} />
       </section>
 
-      <nav className="adm-tabs" aria-label="프로젝트 메뉴">
+      <nav className="adm-subnav" aria-label="프로젝트 메뉴">
         {TABS.map(([key, label]) => (
           <button type="button" key={key} aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>
             {label}
-            {counts[key] && <span className="adm-count"> {counts[key]}</span>}
+            {counts[key] && <span className="adm-count">{counts[key]}</span>}
           </button>
         ))}
       </nav>
@@ -447,8 +440,7 @@ export function ProjectDetailView({ id }: { id: string }) {
       {tab === "overview" && (
         <div className="adm-detail">
           <div className="adm-stack-lg">
-            <section className="adm-card">
-              <h2 className="adm-card-title">요약</h2>
+            <Section title="요약">
               <dl className="adm-dl">
                 <div>
                   <dt>고객</dt>
@@ -531,12 +523,11 @@ export function ProjectDetailView({ id }: { id: string }) {
                   {docs.isPending ? "불러오는 중…" : "연결된 문서가 없어요. 서명된 계약서에서 '프로젝트 만들기'를 누르면 연결돼요."}
                 </p>
               )}
-            </section>
+            </Section>
           </div>
 
           <div className="adm-stack-lg">
-            <section className="adm-card">
-              <h2 className="adm-card-title">정보</h2>
+            <Section title="정보">
               <form
                 // Remount when the row changes remotely so defaultValues stay current.
                 key={`${p.id}:${p.name}:${p.status}:${p.type}:${p.start_date}:${p.due_date}:${p.contract_amount}:${p.repo_url}:${p.live_url}:${p.notes}`}
@@ -610,17 +601,13 @@ export function ProjectDetailView({ id }: { id: string }) {
                 </label>
                 <button className="adm-btn adm-btn-primary">저장</button>
               </form>
-            </section>
+            </Section>
           </div>
         </div>
       )}
 
       {tab === "schedule" && (
-        <section className="adm-card">
-          <div className="adm-card-head">
-            <h2>일정·마일스톤</h2>
-            <Progress value={progressOf(done, tasks.length)} />
-          </div>
+        <Section title="일정·마일스톤" actions={<Progress value={progressOf(done, tasks.length)} />}>
           {tasks.length ? (
             <ul className="adm-tasks">
               {tasks.map((task, index) => (
@@ -696,20 +683,21 @@ export function ProjectDetailView({ id }: { id: string }) {
             <input id="task-due" name="due_date" type="date" className="adm-input adm-input-date" />
             <button className="adm-btn">추가</button>
           </form>
-        </section>
+        </Section>
       )}
 
       {tab === "payments" && (
-        <section className="adm-card">
-          <div className="adm-card-head">
-            <h2>결제 일정</h2>
+        <Section
+          title="결제 일정"
+          actions={
             <span className="adm-muted">
               등록 {formatWon(scheduled)} / 계약 {formatWon(contract)}
             </span>
-          </div>
+          }
+        >
           {payments.length ? (
             <div className="adm-table-wrap">
-              <table className="adm-table adm-table-tight">
+              <table className="adm-table adm-table-tight adm-table-cards">
                 <thead>
                   <tr>
                     <th scope="col">구분</th>
@@ -724,15 +712,15 @@ export function ProjectDetailView({ id }: { id: string }) {
                 <tbody>
                   {payments.map((pay) => (
                     <tr key={pay.id}>
-                      <td>
+                      <td className="adm-cell-main">
                         {pay.label}
                         {pay.note && <span className="adm-sub">{pay.note}</span>}
                       </td>
-                      <td className="adm-num">{formatWon(pay.amount)}</td>
-                      <td className={`adm-nowrap ${!pay.paid_at && pay.due_date && pay.due_date < today ? "adm-overdue" : ""}`}>
+                      <td className="adm-num" data-label="금액">{formatWon(pay.amount)}</td>
+                      <td data-label="예정일" className={`adm-nowrap ${!pay.paid_at && pay.due_date && pay.due_date < today ? "adm-overdue" : ""}`}>
                         {pay.due_date ? fmtDate(pay.due_date) : <span className="adm-muted">미정</span>}
                       </td>
-                      <td>
+                      <td data-label="입금">
                         <button
                           className={`adm-btn adm-btn-sm ${pay.paid_at ? "adm-btn-done" : ""}`}
                           onClick={() => crm.setPaymentPaid(pay, !pay.paid_at)}
@@ -788,7 +776,7 @@ export function ProjectDetailView({ id }: { id: string }) {
             <input id="pay-due" name="due_date" type="date" className="adm-input adm-input-date" />
             <button className="adm-btn">추가</button>
           </form>
-        </section>
+        </Section>
       )}
 
       {tab === "vault" && hubBody((h) => <VaultCard projectId={p.id} hub={h} />)}
@@ -821,12 +809,9 @@ export function ProjectDetailView({ id }: { id: string }) {
       {tab === "log" && (
         <div className="adm-stack-lg">
           {hubBody((h) => <NotesCard projectId={p.id} hub={h} />)}
-          <section className="adm-card">
-            <div className="adm-card-head">
-              <h2>변경 기록</h2>
-            </div>
+          <Section title="변경 기록">
             <ActivityList entries={activity.data} />
-          </section>
+          </Section>
         </div>
       )}
     </>
@@ -848,8 +833,7 @@ function NotesField({
   const { toast } = useAdmin();
   const value = project[field] ?? "";
   return (
-    <section className="adm-card">
-      <h2 className="adm-card-title">{title}</h2>
+    <Section title={title}>
       <form
         key={`${project.id}:${value}`}
         className="adm-stack"
@@ -859,7 +843,7 @@ function NotesField({
           if (await crm.updateProject(project.id, { [field]: text || null })) toast("저장했어요.");
         }}
       >
-        <p className="adm-muted">{hint}</p>
+        <p className="adm-help">{hint}</p>
         <label className="sr-only" htmlFor={field}>
           {title}
         </label>
@@ -868,7 +852,7 @@ function NotesField({
           <button className="adm-btn adm-btn-primary">저장</button>
         </div>
       </form>
-    </section>
+    </Section>
   );
 }
 
@@ -881,11 +865,10 @@ function WarrantyCard({ project, today }: { project: ProjectRow; today: string }
   const n = months === "" ? null : Math.min(120, Math.max(0, Math.round(Number(months) || 0)));
   const until = warrantyUntil({ accepted_on: accepted || null, due_date: project.due_date }, n);
   return (
-    <section className="adm-card">
-      <div className="adm-card-head">
-        <h2>하자보수</h2>
-        {project.warranty_until && <DdayBadge date={project.warranty_until} today={today} />}
-      </div>
+    <Section
+      title="하자보수"
+      actions={project.warranty_until && <DdayBadge date={project.warranty_until} today={today} />}
+    >
       <form
         className="adm-stack"
         onSubmit={async (e) => {
@@ -929,6 +912,6 @@ function WarrantyCard({ project, today }: { project: ProjectRow; today: string }
           <button className="adm-btn adm-btn-primary">저장</button>
         </div>
       </form>
-    </section>
+    </Section>
   );
 }

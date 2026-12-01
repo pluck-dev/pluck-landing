@@ -18,9 +18,11 @@ import {
   fmtDate,
   fmtDateTime,
   InquiryBadge,
+  Kpi,
   PageHead,
   ProjectBadge,
   Progress,
+  Section,
 } from "./ui";
 
 export function DashboardView() {
@@ -34,13 +36,13 @@ export function DashboardView() {
   );
   const today = kstToday();
 
-  const kpis: { label: string; value: string; href?: string; tone?: string }[] = [
+  const kpis: { label: string; value: string; href?: string; tone?: "info" | "warn" }[] = [
     { label: "이번 달 문의", value: `${d.monthInquiries}건`, href: "/admin/inquiries" },
     {
       label: "신규 문의 대기",
       value: `${d.newInquiries}건`,
       href: "/admin/inquiries?status=new",
-      tone: d.newInquiries ? "alert" : undefined,
+      tone: d.newInquiries ? "info" : undefined,
     },
     { label: "진행 중 프로젝트", value: `${d.activeProjects}개`, href: "/admin/projects" },
     { label: "수주 금액 합계", value: formatWon(d.booked) },
@@ -59,31 +61,12 @@ export function DashboardView() {
     <>
       <PageHead title="대시보드" />
       <section className="adm-kpis" aria-label="주요 지표">
-        {kpis.map((kpi) => {
-          const body = (
-            <>
-              <span className="adm-kpi-label">{kpi.label}</span>
-              {loading ? (
-                <span className="adm-skel adm-skel-kpi" />
-              ) : (
-                <strong className="adm-kpi-value">{kpi.value}</strong>
-              )}
-            </>
-          );
-          const cls = `adm-kpi ${kpi.tone ? `adm-kpi-${kpi.tone}` : ""}`;
-          return kpi.href ? (
-            <AdminLink key={kpi.label} href={kpi.href} className={cls}>
-              {body}
-            </AdminLink>
-          ) : (
-            <div key={kpi.label} className={cls}>
-              {body}
-            </div>
-          );
-        })}
+        {kpis.map((kpi) => (
+          <Kpi key={kpi.label} label={kpi.label} value={kpi.value} href={kpi.href} tone={kpi.tone} loading={loading} />
+        ))}
       </section>
       <p className="adm-footnote">
-        수주 금액은 계약 단계 이후 프로젝트의 계약 금액 합계, 미수금은 그중 아직 입금 확인되지 않은 금액입니다.
+        수주 금액은 계약 단계 이후 프로젝트의 계약 금액 합계, 미수금은 그중 아직 입금 확인되지 않은 금액이에요.
       </p>
 
       <div className="adm-pipeline" aria-label="상태별 현황">
@@ -114,11 +97,7 @@ export function DashboardView() {
       </div>
 
       <div className="adm-grid-2">
-        <section className="adm-card">
-          <div className="adm-card-head">
-            <h2>최근 문의</h2>
-            <AdminLink href="/admin/inquiries">전체 보기</AdminLink>
-          </div>
+        <Section title="최근 문의" actions={<AdminLink href="/admin/inquiries">전체 보기</AdminLink>}>
           {loading ? (
             <span className="adm-skel adm-skel-block" />
           ) : d.recentInquiries.length ? (
@@ -140,13 +119,9 @@ export function DashboardView() {
           ) : (
             <Empty>아직 접수된 문의가 없어요.</Empty>
           )}
-        </section>
+        </Section>
 
-        <section className="adm-card">
-          <div className="adm-card-head">
-            <h2>마감 임박 프로젝트</h2>
-            <AdminLink href="/admin/projects">전체 보기</AdminLink>
-          </div>
+        <Section title="마감 임박 프로젝트" actions={<AdminLink href="/admin/projects">전체 보기</AdminLink>}>
           {loading ? (
             <span className="adm-skel adm-skel-block" />
           ) : d.dueSoon.length ? (
@@ -170,7 +145,7 @@ export function DashboardView() {
           ) : (
             <Empty>2주 안에 마감되는 프로젝트가 없어요.</Empty>
           )}
-        </section>
+        </Section>
       </div>
     </>
   );

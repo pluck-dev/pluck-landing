@@ -561,3 +561,15 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - PROJECT_VAULT_KEY 를 바꾸거나 잃으면 기존 비밀번호 전부 못 엶(키 순환 미구현, key_version=1 만 저장). 값은 비밀번호 관리자에도 보관.
 - 0010 적용 전 배포되면: 허브 탭은 "0010 적용" 안내, 서명 시 프로젝트 생성은 로그만 남기고 실패(서명은 정상) → 적용 후 계약서의 "프로젝트 만들기"로 복구.
 - 확인 도구: C:\Temp\pluck-docs4 — setup.sh <db>(stub+0001~0009, 0010 두 번), t10.sql(28개: label/unique/평문 거부/append-only/RLS), e2e10.mjs(픽스처 80개 + PHASE=nokey 9개), out/ 스크린샷. `npm test` = test/project-hub.test.mjs(암호 왕복·변조·기간 계산).
+
+# Admin 디자인 시스템: 토큰·프리미티브·상태색 단일 출처 (2026-12-01)
+
+## WHY (오너: "관리자가 체계가 안 잡혀 있어, 디자인이")
+- 화면마다 제목·버튼 크기·카드 여백·탭·배지 색이 제각각이었다. 정체성(어두운 사이드바, paper/sage 배경, 라임 포인트)은 유지하고 **규칙만** 통일했다. 감사·전후 캡처: C:\Temp\admin-design (audit.md, before/after, sheets/ 전후 비교).
+
+## 규칙 (새 화면 만들 때)
+- 값은 admin.css 맨 위 토큰만 쓴다: 간격 --adm-s-*, 글자 --adm-fs-page/section/sub/body/meta/micro/kpi, 반경 --adm-r-*, 표면·글자·테두리 --adm-surface*/--adm-muted/--adm-border*, 상태색 --adm-<tone>-bg/fg. 임의 px·색 하드코딩 금지.
+- 상태 색은 `_app/status.ts` 의 tone 매핑이 유일한 출처(문의·프로젝트·리드·문서). 배지 `.adm-badge.is-<tone>`, 상태 select `.adm-status-select.is-<tone>`. 새 상태를 추가하면 여기 tone 부터.
+- 페이지 머리말·섹션 카드·버튼·입력·탭·배지·빈 상태·KPI 는 ui.tsx 공용 조각/클래스로. 화면별 one-off 스타일을 새로 만들지 않는다.
+- 모바일(≤640): 표는 카드형으로 바뀐다(thead 는 정렬 pill). 360/390 에서 가로 넘침 0 을 Playwright 로 확인(C:\Temp\pluck-docs4\e2e10.mjs 가 9화면 검사).
+- 문서 종이(components/documents/document.css, paper)는 인쇄 전용이라 이 시스템과 분리 — 건드리지 않는다.

@@ -81,7 +81,7 @@ import {
 import { compare } from "./hooks";
 import { projectFromContract } from "./projects-actions";
 import { navigate, upsertRow, useAdmin, useTable } from "./store";
-import { AdminLink, Empty, fmtDate, fmtDateTime, PageHead, SkeletonRows, SortTh } from "./ui";
+import { AdminLink, DocumentBadge, Empty, fmtDate, fmtDateTime, PageHead, Section, SkeletonRows, SortTh, Toolbar } from "./ui";
 
 const DOCS_KEY = ["documents"] as const;
 
@@ -98,10 +98,6 @@ export function useDocuments() {
 }
 
 const docUrl = (token: string) => `${SITE_URL}/d/${token}`;
-
-function StatusBadge({ kind, status }: { kind: DocumentKind; status: DocumentStatus }) {
-  return <span className={`adm-badge adm-doc-st-${status}`}>{statusLabel(kind, status)}</span>;
-}
 
 // ---------------------------------------------------------------------------
 // List
@@ -145,15 +141,6 @@ export function DocumentListView() {
   return (
     <>
       <PageHead title="견적서·계약서">
-        <input
-          className="adm-input adm-search-input"
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="번호, 건명, 고객 검색  ( / )"
-          aria-label="문서 검색"
-          data-admin-search
-        />
         <AdminLink className="adm-btn adm-btn-ghost" href="/admin/documents/settings">
           설정
         </AdminLink>
@@ -164,8 +151,19 @@ export function DocumentListView() {
           견적서 작성
         </AdminLink>
       </PageHead>
-
-      <div className="adm-doc-filters">
+      <Toolbar
+        end={
+          <input
+            className="adm-input adm-search-input"
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="번호, 건명, 고객 검색  ( / )"
+            aria-label="문서 검색"
+            data-admin-search
+          />
+        }
+      >
         <nav className="adm-tabs" aria-label="종류 필터">
           {([undefined, "quote", "contract"] as const).map((k) => (
             <button
@@ -194,7 +192,7 @@ export function DocumentListView() {
             </button>
           ))}
         </nav>
-      </div>
+      </Toolbar>
 
       {docs.error ? (
         <p className="adm-alert" role="alert">
@@ -204,7 +202,7 @@ export function DocumentListView() {
         <SkeletonRows cols={6} />
       ) : rows.length ? (
         <div className="adm-table-wrap">
-          <table className="adm-table adm-table-dense">
+          <table className="adm-table adm-table-dense adm-table-cards">
             <thead>
               <tr>
                 <SortTh label="번호" k="number" sort={sort} onSort={onSort} />
@@ -221,17 +219,19 @@ export function DocumentListView() {
             <tbody>
               {rows.map((d) => (
                 <tr key={d.id}>
-                  <td className="adm-nowrap">
+                  <td className="adm-nowrap adm-cell-main">
                     <AdminLink href={`/admin/documents/${d.id}`} className="adm-strong-link">
                       {documentNumber(d.number, d.version)}
                     </AdminLink>
                     <span className="adm-sub">{kindLabels[d.kind]}</span>
                   </td>
-                  <td>
-                    {d.recipient_company || d.recipient_name || "-"}
-                    <span className="adm-sub">{d.title || "건명 없음"}</span>
+                  <td data-label="고객 · 건명">
+                    <span>
+                      {d.recipient_company || d.recipient_name || "-"}
+                      <span className="adm-sub">{d.title || "건명 없음"}</span>
+                    </span>
                   </td>
-                  <td className="adm-num adm-nowrap">
+                  <td className="adm-num adm-nowrap" data-label="합계">
                     {listTotalLabel(d)}
                     {isMultiOption(d) && (
                       <span className="adm-sub">
@@ -239,11 +239,11 @@ export function DocumentListView() {
                       </span>
                     )}
                   </td>
-                  <td>
-                    <StatusBadge kind={d.kind} status={d.status} />
+                  <td data-label="상태">
+                    <DocumentBadge kind={d.kind} status={d.status} />
                   </td>
-                  <td className="adm-num">{d.view_count || "-"}</td>
-                  <td className="adm-nowrap adm-muted">{fmtDate(d.issue_date)}</td>
+                  <td className="adm-num" data-label="열람">{d.view_count || "-"}</td>
+                  <td className="adm-nowrap adm-muted" data-label="발행일">{fmtDate(d.issue_date)}</td>
                   <td className="adm-nowrap">
                     <DuplicateButton doc={d} compact />
                   </td>
@@ -934,8 +934,7 @@ function Editor({
 
   return (
     <>
-      <PageHead title={title}>
-        {doc && <StatusBadge kind={doc.kind} status={doc.status} />}
+      <PageHead title={title} meta={doc && <DocumentBadge kind={doc.kind} status={doc.status} />}>
         <AdminLink className="adm-btn adm-btn-ghost" href="/admin/documents">
           목록
         </AdminLink>
@@ -974,12 +973,12 @@ function Editor({
           </button>
         )}
         {doc && doc.status !== "void" && doc.status !== "draft" && (
-          <button type="button" className="adm-btn" onClick={doVoid} disabled={busy}>
+          <button type="button" className="adm-btn adm-btn-danger" onClick={doVoid} disabled={busy}>
             무효 처리
           </button>
         )}
         {doc?.status === "draft" && (
-          <button type="button" className="adm-btn" onClick={doDelete} disabled={busy}>
+          <button type="button" className="adm-btn adm-btn-danger" onClick={doDelete} disabled={busy}>
             삭제
           </button>
         )}
@@ -1052,8 +1051,7 @@ function Editor({
               save();
             }}
           >
-            <section className="adm-card">
-              <h2 className="adm-card-title">받는 곳</h2>
+            <Section title="받는 곳">
               <div className="adm-form-grid">
                 <label className="adm-span-2">
                   고객 불러오기
@@ -1126,10 +1124,9 @@ function Editor({
                   </label>
                 )}
               </div>
-            </section>
+            </Section>
 
-            <section className="adm-card">
-              <h2 className="adm-card-title">문서</h2>
+            <Section title="문서">
               <div className="adm-form-grid">
                 <label className="adm-span-2">
                   {form.kind === "quote" ? "건명" : "계약명"}
@@ -1174,7 +1171,7 @@ function Editor({
                   </select>
                 </label>
               </div>
-            </section>
+            </Section>
 
             {form.kind === "quote" && (
               <OptionsBar
@@ -1270,8 +1267,7 @@ function Editor({
             </section>
 
             {form.kind === "quote" ? (
-              <section className="adm-card">
-                <h2 className="adm-card-title">조건</h2>
+              <Section title="조건">
                 <div className="adm-stack">
                   <div className="adm-label">
                     <div className="adm-doc-terms-head">
@@ -1321,7 +1317,7 @@ function Editor({
                     <textarea className="adm-input" rows={3} maxLength={4000} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
                   </label>
                 </div>
-              </section>
+              </Section>
             ) : (
               <section className="adm-card">
                 <div className="adm-card-head">
@@ -1765,10 +1761,9 @@ function DocumentInfo({
   return (
     <>
       {url && (
-        <section className="adm-card">
-          <h2 className="adm-card-title">고객에게 보낼 링크</h2>
+        <Section title="고객에게 보낼 링크">
           <SharePanel doc={doc} url={url} />
-        </section>
+        </Section>
       )}
       {doc.selected_option && (
         <section className="adm-card adm-doc-approved" aria-label="승인안">
@@ -1782,8 +1777,7 @@ function DocumentInfo({
         </section>
       )}
       {isMultiOption(doc) && !doc.selected_option && (
-        <section className="adm-card">
-          <h2 className="adm-card-title">안별 견적</h2>
+        <Section title="안별 견적">
           <ul className="adm-doc-audit">
             {optionsOf(doc).map((o) => (
               <li key={o.id}>
@@ -1792,10 +1786,9 @@ function DocumentInfo({
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
-      <section className="adm-card">
-        <h2 className="adm-card-title">진행</h2>
+      <Section title="진행">
         <dl className="adm-dl adm-dl-compact">
           <div>
             <dt>발송</dt>
@@ -1820,9 +1813,8 @@ function DocumentInfo({
             </div>
           )}
         </dl>
-      </section>
-      <section className="adm-card">
-        <h2 className="adm-card-title">서명 기록</h2>
+      </Section>
+      <Section title="서명 기록">
         {detail?.audit.length ? (
           <ul className="adm-doc-audit">
             {detail.audit.map((s) => (
@@ -1848,9 +1840,8 @@ function DocumentInfo({
             서명 시점 문서 해시 <code>{doc.content_hash}</code>
           </p>
         )}
-      </section>
-      <section className="adm-card">
-        <h2 className="adm-card-title">기록</h2>
+      </Section>
+      <Section title="기록">
         {detail?.events.length ? (
           <ol className="adm-activity">
             {detail.events.slice(0, 40).map((e) => (
@@ -1864,7 +1855,7 @@ function DocumentInfo({
         ) : (
           <Empty>기록이 아직 없어요.</Empty>
         )}
-      </section>
+      </Section>
     </>
   );
 }
@@ -2100,8 +2091,7 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
         </AdminLink>
       </PageHead>
       <div className="adm-detail">
-        <section className="adm-card">
-          <h2 className="adm-card-title">공급자 정보 (문서에 찍히는 PLUCK 정보)</h2>
+        <Section title="공급자 정보 (문서에 찍히는 PLUCK 정보)">
           <form
             className="adm-form-grid"
             onSubmit={(e) => {
@@ -2183,10 +2173,9 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
           {!settings.business_number && (
             <p className="adm-footnote">사업자등록번호가 비어 있으면 문서의 해당 칸이 빈칸으로 나가요.</p>
           )}
-        </section>
+        </Section>
 
-        <section className="adm-card">
-          <h2 className="adm-card-title">도장 / 서명</h2>
+        <Section title="도장 / 서명">
           <div className="adm-stack">
             <div className="adm-doc-seal">
               {seal ? (
@@ -2236,7 +2225,7 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
             </div>
             <p className="adm-footnote">도장 사진은 흰 배경 그대로 올려도 돼요(문서에서 배경이 비쳐 보이게 합성돼요). PNG로 바꿔 300KB 이하로 줄여서 저장해요.</p>
           </div>
-        </section>
+        </Section>
       </div>
     </>
   );

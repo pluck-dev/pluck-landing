@@ -106,7 +106,7 @@ function SideFoot() {
         {email}
       </span>
       {fixture ? (
-        <span className="adm-badge adm-badge-warn">데모 데이터</span>
+        <span className="adm-badge is-brand">데모 데이터</span>
       ) : (
         <form action={signOut}>
           <button className="adm-link-btn">로그아웃</button>

@@ -6,11 +6,17 @@ import {
   leadStatusLabels,
   projectStatusLabels,
 } from "@/lib/crm/constants";
+import { statusLabel } from "@/lib/documents/format";
 import type {
   ActivityLogRow,
+  DocumentKind,
+  DocumentStatus,
   InquiryStatus,
   ProjectStatus,
 } from "@/lib/supabase/types";
+import { statusTone, type Tone } from "./status";
+
+export { qualityTone, statusTone, type Tone } from "./status";
 
 const dateFmt = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",
@@ -37,27 +43,140 @@ export function fmtDateTime(value: string) {
   return dateTimeFmt.format(new Date(value));
 }
 
+/** Page header: title (+ meta such as a status badge) on the left, actions on the right. */
 export function PageHead({
   title,
+  meta,
   children,
 }: {
   title: string;
+  meta?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
     <header className="adm-head">
-      <h1>{title}</h1>
+      <div className="adm-head-title">
+        <h1>{title}</h1>
+        {meta && <span className="adm-head-meta">{meta}</span>}
+      </div>
       {children && <div className="adm-head-actions">{children}</div>}
     </header>
   );
 }
 
+/** Row under the page head: filter tabs on the left, search/selects on the right. */
+export function Toolbar({ children, end }: { children?: React.ReactNode; end?: React.ReactNode }) {
+  return (
+    <div className="adm-toolbar">
+      {children && <div className="adm-toolbar-group">{children}</div>}
+      {end && <div className="adm-toolbar-group">{end}</div>}
+    </div>
+  );
+}
+
+/** Card with a title row (h2 + optional actions). Extra props go to the <section>. */
+export function Section({
+  title,
+  titleId,
+  actions,
+  className,
+  children,
+  ...rest
+}: Omit<React.HTMLAttributes<HTMLElement>, "title"> & {
+  title: React.ReactNode;
+  titleId?: string;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <section {...rest} className={className ? `adm-card ${className}` : "adm-card"}>
+      <div className="adm-card-head">
+        <h2 id={titleId}>{title}</h2>
+        {actions}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** KPI tile; a link when href is given. tone: info (needs attention) / warn (money or time at risk). */
+export function Kpi({
+  label,
+  value,
+  sub,
+  tone,
+  href,
+  loading,
+}: {
+  label: string;
+  value: React.ReactNode;
+  sub?: React.ReactNode;
+  tone?: "info" | "warn";
+  href?: string;
+  loading?: boolean;
+}) {
+  const cls = tone ? `adm-kpi is-${tone}` : "adm-kpi";
+  const body = (
+    <>
+      <span className="adm-kpi-label">{label}</span>
+      {loading ? <span className="adm-skel adm-skel-kpi" /> : <strong className="adm-kpi-value">{value}</strong>}
+      {sub != null && <span className="adm-kpi-sub">{sub}</span>}
+    </>
+  );
+  return href ? (
+    <AdminLink href={href} className={cls}>
+      {body}
+    </AdminLink>
+  ) : (
+    <div className={cls}>{body}</div>
+  );
+}
+
+export function Badge({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) {
+  return <span className={`adm-badge is-${tone}`}>{children}</span>;
+}
+
 export function InquiryBadge({ status }: { status: InquiryStatus }) {
-  return <span className={`adm-badge adm-st-${status}`}>{inquiryStatusLabels[status]}</span>;
+  return <Badge tone={statusTone("inquiry", status)}>{inquiryStatusLabels[status]}</Badge>;
 }
 
 export function ProjectBadge({ status }: { status: ProjectStatus }) {
-  return <span className={`adm-badge adm-ps-${status}`}>{projectStatusLabels[status]}</span>;
+  return <Badge tone={statusTone("project", status)}>{projectStatusLabels[status]}</Badge>;
+}
+
+export function DocumentBadge({ kind, status }: { kind: DocumentKind; status: DocumentStatus }) {
+  return <Badge tone={statusTone("document", status)}>{statusLabel(kind, status)}</Badge>;
+}
+
+/** Inline status <select> styled as the status badge (same tone mapping). */
+export function StatusSelect<S extends string>({
+  value,
+  label,
+  options,
+  tone,
+  onChange,
+  large = false,
+}: {
+  value: S;
+  label: string;
+  options: readonly (readonly [S, string])[];
+  tone: (s: S) => Tone;
+  onChange: (s: S) => void;
+  large?: boolean;
+}) {
+  return (
+    <select
+      className={`adm-status-select is-${tone(value)}${large ? " adm-status-select-lg" : ""}`}
+      value={value}
+      aria-label={label}
+      onChange={(e) => onChange(e.target.value as S)}
+    >
+      {options.map(([s, text]) => (
+        <option key={s} value={s}>
+          {text}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 export function Progress({ value }: { value: number }) {

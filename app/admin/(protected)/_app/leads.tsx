@@ -16,13 +16,13 @@ import { countBy } from "./dashboard";
 import { compare, useListState } from "./hooks";
 import { useCrm } from "./mutations";
 import { useAdmin, useTable } from "./store";
-import { Empty, FilterTabs, PageHead, SkeletonRows, SortTh } from "./ui";
+import { Badge, Empty, FilterTabs, PageHead, qualityTone, SkeletonRows, SortTh, StatusSelect, statusTone, Toolbar } from "./ui";
 
 type SortKey = "quality" | "freshness" | "posted_at" | "created_at" | "status";
 const QUALITIES = ["상", "중", "하"] as const;
 const qualityRank: Record<string, number> = { 상: 3, 중: 2, 하: 1 };
 const freshRank: Record<string, number> = { A: 3, B: 2, C: 1 };
-const qualityClass: Record<string, string> = { 상: "hi", 중: "mid", 하: "lo" };
+const leadStatusOptions = LEAD_STATUSES.map((s) => [s, leadStatusLabels[s]] as const);
 
 export function LeadListView() {
   const { data, isPending } = useTable("leads");
@@ -95,72 +95,78 @@ export function LeadListView() {
   const cols = 10;
   return (
     <>
-      <PageHead title="영업 리드">
-        <input
-          className="adm-input adm-search-input"
-          type="search"
-          value={list.q}
-          onChange={(e) => list.setQ(e.target.value)}
-          placeholder="회사, 내용, 제작사, 지역, 연락처, 메모 검색  ( / )"
-          aria-label="리드 검색"
-          data-admin-search
+      <PageHead title="영업 리드" />
+      <Toolbar
+        end={
+          <>
+            <input
+              className="adm-input adm-search-input"
+              type="search"
+              value={list.q}
+              onChange={(e) => list.setQ(e.target.value)}
+              placeholder="회사, 내용, 제작사, 지역, 연락처, 메모 검색  ( / )"
+              aria-label="리드 검색"
+              data-admin-search
+            />
+            <select
+              className="adm-input adm-input-auto"
+              value={kind}
+              aria-label="구분"
+              onChange={(e) => setKind(e.target.value as LeadKind)}
+            >
+              {LEAD_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {leadKindLabels[k]} {kindCounts[k] ?? 0}
+                </option>
+              ))}
+            </select>
+            <select
+              className="adm-input adm-input-auto"
+              value={campaign}
+              aria-label="캠페인"
+              onChange={(e) => setCampaign(e.target.value)}
+            >
+              <option value="">캠페인 전체</option>
+              {campaigns.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              className="adm-input adm-input-auto"
+              value={quality}
+              aria-label="품질"
+              onChange={(e) => setQuality(e.target.value)}
+            >
+              <option value="">품질 전체</option>
+              {QUALITIES.map((q) => (
+                <option key={q} value={q}>
+                  품질 {q}
+                </option>
+              ))}
+            </select>
+            <label className="adm-check-label">
+              <input type="checkbox" checked={contactOnly} onChange={(e) => setContactOnly(e.target.checked)} />
+              연락처 있음
+            </label>
+          </>
+        }
+      >
+        <FilterTabs
+          current={list.status}
+          options={leadStatusOptions}
+          counts={counts}
+          total={scoped.length}
+          onChange={list.setStatus}
         />
-        <select
-          className="adm-input adm-input-auto"
-          value={kind}
-          aria-label="구분"
-          onChange={(e) => setKind(e.target.value as LeadKind)}
-        >
-          {LEAD_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {leadKindLabels[k]} {kindCounts[k] ?? 0}
-            </option>
-          ))}
-        </select>
-        <select
-          className="adm-input adm-input-auto"
-          value={campaign}
-          aria-label="캠페인"
-          onChange={(e) => setCampaign(e.target.value)}
-        >
-          <option value="">캠페인 전체</option>
-          {campaigns.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select
-          className="adm-input adm-input-auto"
-          value={quality}
-          aria-label="품질"
-          onChange={(e) => setQuality(e.target.value)}
-        >
-          <option value="">품질 전체</option>
-          {QUALITIES.map((q) => (
-            <option key={q} value={q}>
-              품질 {q}
-            </option>
-          ))}
-        </select>
-        <label className="adm-check-label">
-          <input type="checkbox" checked={contactOnly} onChange={(e) => setContactOnly(e.target.checked)} />
-          연락처 있음
-        </label>
-      </PageHead>
-      <FilterTabs
-        current={list.status}
-        options={LEAD_STATUSES.map((s) => [s, leadStatusLabels[s]] as const)}
-        counts={counts}
-        total={scoped.length}
-        onChange={list.setStatus}
-      />
+      </Toolbar>
 
       {isPending ? (
         <SkeletonRows cols={6} />
       ) : rows.length ? (
         <div className="adm-table-wrap">
-          <table className="adm-table adm-table-dense adm-leads">
+          <table className="adm-table adm-table-dense adm-table-cards adm-leads">
             <thead>
               <tr>
                 <SortTh label="품질" k="quality" sort={list.sort} onSort={list.onSort} />
@@ -236,15 +242,15 @@ function LeadRows({
   return (
     <>
       <tr className={l.status === "new" && l.kind === "lead" ? "is-new" : undefined}>
-        <td>
+        <td data-label="품질">
           {l.quality ? (
-            <span className={`adm-badge adm-q-${qualityClass[l.quality] ?? "lo"}`}>{l.quality}</span>
+            <Badge tone={qualityTone(l.quality)}>{l.quality}</Badge>
           ) : (
             <span className="adm-muted">-</span>
           )}
         </td>
-        <td className="adm-muted">{l.freshness ?? "-"}</td>
-        <td className="adm-lead-body">
+        <td className="adm-muted" data-label="최신도">{l.freshness ?? "-"}</td>
+        <td className="adm-lead-body adm-cell-main">
           {(l.company || l.title) && <strong>{l.company || l.title}</strong>}
           {l.company && l.title && l.title !== l.company && <span className="adm-sub">{l.title}</span>}
           {l.summary && <span className={l.company || l.title ? "adm-sub" : undefined}>{l.summary}</span>}
@@ -252,7 +258,7 @@ function LeadRows({
           {l.signals.length > 0 && <span className="adm-sub">징후 · {l.signals.join(", ")}</span>}
           {l.memo && !editing && <span className="adm-sub adm-lead-memo">메모 · {l.memo}</span>}
         </td>
-        <td className="adm-lead-contact">
+        <td className="adm-lead-contact" data-label="연락처">
           {l.phone && (
             <a href={`tel:${l.phone.replace(/[^0-9+]/g, "")}`} title="전화 걸기">
               <Phone size={13} aria-hidden="true" />
@@ -279,9 +285,9 @@ function LeadRows({
           )}
           {!hasContact(l) && <span className="adm-muted">-</span>}
         </td>
-        <td className="adm-nowrap">{l.region ?? "-"}</td>
-        <td className="adm-nowrap">{l.budget ?? "-"}</td>
-        <td className="adm-nowrap">
+        <td className="adm-nowrap" data-label="지역">{l.region ?? "-"}</td>
+        <td className="adm-nowrap" data-label="예산">{l.budget ?? "-"}</td>
+        <td className="adm-nowrap" data-label="게시">
           {l.posted_at ?? "-"}
           {l.recruit_status && (
             <span className={`adm-sub ${l.recruit_status === "모집 중" ? "adm-lead-open" : ""}`}>
@@ -289,21 +295,16 @@ function LeadRows({
             </span>
           )}
         </td>
-        <td>
-          <select
-            className={`adm-status-select adm-st-${l.status}`}
+        <td data-label="상태">
+          <StatusSelect
             value={l.status}
-            aria-label={`${label} 상태`}
-            onChange={(e) => onStatus(e.target.value as LeadStatus)}
-          >
-            {LEAD_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {leadStatusLabels[s]}
-              </option>
-            ))}
-          </select>
+            label={`${label} 상태`}
+            options={leadStatusOptions}
+            tone={(s) => statusTone("lead", s)}
+            onChange={onStatus}
+          />
         </td>
-        <td>
+        <td data-label="메모">
           <button type="button" className="adm-btn adm-btn-sm adm-btn-ghost" aria-expanded={editing} onClick={onEdit}>
             {l.memo ? "수정" : "메모"}
           </button>

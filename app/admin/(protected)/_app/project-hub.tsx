@@ -36,7 +36,7 @@ import {
   type ProjectHub,
 } from "./projects-actions";
 import { kstDate, useAdmin } from "./store";
-import { Empty, fmtDate, fmtDateTime } from "./ui";
+import { Badge, Empty, fmtDate, fmtDateTime, Section } from "./ui";
 
 /**
  * Project hub sections that live in the 0010 tables. Unlike tasks/payments (browser →
@@ -172,15 +172,19 @@ export function VaultCard({ projectId, hub }: { projectId: string; hub: ProjectH
   };
 
   return (
-    <section className="adm-card" aria-labelledby="vault-title">
-      <div className="adm-card-head">
-        <h2 id="vault-title">계정·접속 정보</h2>
-        {enabled && editing !== "new" && (
+    <Section
+      titleId="vault-title"
+      title="계정·접속 정보"
+      aria-labelledby="vault-title"
+      actions={
+        enabled &&
+        editing !== "new" && (
           <button type="button" className="adm-btn adm-btn-sm" onClick={() => setEditing("new")}>
             계정 추가
           </button>
-        )}
-      </div>
+        )
+      }
+    >
       {hub.vault !== "ok" && (
         <p className="adm-alert" role="alert">
           {hub.vault === "missing"
@@ -218,7 +222,7 @@ export function VaultCard({ projectId, hub }: { projectId: string; hub: ProjectH
               <li key={c.id} className="adm-vault-item">
                 <div className="adm-vault-head">
                   <strong>{c.label}</strong>
-                  <span className="adm-badge adm-badge-soft">{serviceLabels[c.service]}</span>
+                  <Badge>{serviceLabels[c.service]}</Badge>
                   <span className="adm-muted">{ownerLabels[c.owner]}</span>
                 </div>
                 <dl className="adm-vault-fields">
@@ -343,7 +347,7 @@ export function VaultCard({ projectId, hub }: { projectId: string; hub: ProjectH
           <Empty>기록이 아직 없어요.</Empty>
         )}
       </details>
-    </section>
+    </Section>
   );
 }
 
@@ -485,16 +489,17 @@ export function LinksCard({ project, hub }: { project: ProjectRow; hub: ProjectH
     project.live_url && { id: "live", label: "라이브 사이트", kind: "live" as const, url: project.live_url },
   ].filter(Boolean) as { id: string; label: string; kind: "repo" | "live"; url: string }[];
   return (
-    <section className="adm-card" aria-labelledby="links-title">
-      <div className="adm-card-head">
-        <h2 id="links-title">링크</h2>
-        <span className="adm-muted">저장소·라이브 주소는 개요에서 고쳐요</span>
-      </div>
+    <Section
+      titleId="links-title"
+      title="링크"
+      aria-labelledby="links-title"
+      actions={<span className="adm-muted">저장소·라이브 주소는 개요에서 고쳐요</span>}
+    >
       {fixed.length + hub.links.length ? (
         <ul className="adm-hub-list">
           {[...fixed.map((l) => ({ ...l, fixed: true })), ...hub.links.map((l) => ({ ...l, fixed: false }))].map((l) => (
             <li key={l.id}>
-              <span className="adm-badge adm-badge-soft">{linkKindLabels[l.kind]}</span>
+              <Badge>{linkKindLabels[l.kind]}</Badge>
               <span className="adm-hub-main">
                 <strong>{l.label}</strong>
                 <a className="adm-break" href={l.url} target="_blank" rel="noopener noreferrer">
@@ -558,7 +563,7 @@ export function LinksCard({ project, hub }: { project: ProjectRow; hub: ProjectH
           추가
         </button>
       </form>
-    </section>
+    </Section>
   );
 }
 
@@ -572,11 +577,12 @@ export function RenewalsCard({ projectId, hub }: { projectId: string; hub: Proje
   const save = (r: ProjectRenewalRow, patch: Partial<ProjectRenewalRow>) =>
     run(() => saveRenewal({ ...r, ...patch }), "저장했어요.");
   return (
-    <section className="adm-card" aria-labelledby="renewals-title">
-      <div className="adm-card-head">
-        <h2 id="renewals-title">갱신·만료 일정</h2>
-        <span className="adm-muted">{WARN_DAYS}일 전부터 목록에 알림이 떠요</span>
-      </div>
+    <Section
+      titleId="renewals-title"
+      title="갱신·만료 일정"
+      aria-labelledby="renewals-title"
+      actions={<span className="adm-muted">{WARN_DAYS}일 전부터 목록에 알림이 떠요</span>}
+    >
       {hub.renewals.length ? (
         <ul className="adm-hub-list">
           {hub.renewals.map((r) => (
@@ -679,7 +685,7 @@ export function RenewalsCard({ projectId, hub }: { projectId: string; hub: Proje
           </button>
         </div>
       </form>
-    </section>
+    </Section>
   );
 }
 
@@ -690,11 +696,12 @@ export function RenewalsCard({ projectId, hub }: { projectId: string; hub: Proje
 export function NotesCard({ projectId, hub }: { projectId: string; hub: ProjectHub }) {
   const { busy, run } = useHubRun(projectId);
   return (
-    <section className="adm-card" aria-labelledby="notes-title">
-      <div className="adm-card-head">
-        <h2 id="notes-title">회의·작업 기록</h2>
-        <span className="adm-muted">{hub.notes.length}건</span>
-      </div>
+    <Section
+      titleId="notes-title"
+      title="회의·작업 기록"
+      aria-labelledby="notes-title"
+      actions={<span className="adm-muted">{hub.notes.length}건</span>}
+    >
       <form
         className="adm-stack"
         onSubmit={(e) => {
@@ -744,7 +751,7 @@ export function NotesCard({ projectId, hub }: { projectId: string; hub: ProjectH
           {hub.notes.map((n) => (
             <li key={n.id}>
               <div className="adm-note-log-head">
-                <span className="adm-badge adm-badge-soft">{noteKindLabels[n.kind]}</span>
+                <Badge>{noteKindLabels[n.kind]}</Badge>
                 <time dateTime={n.happened_on}>{fmtDate(n.happened_on)}</time>
                 <span className="adm-muted">{n.author}</span>
                 <button
@@ -764,6 +771,6 @@ export function NotesCard({ projectId, hub }: { projectId: string; hub: ProjectH
       ) : (
         <Empty>회의 내용·작업 메모를 날짜별로 남겨 두세요.</Empty>
       )}
-    </section>
+    </Section>
   );
 }
