@@ -196,6 +196,8 @@ export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: 
                 person={client ? signerLine(client) : doc.recipient_name}
                 address={doc.recipient_address}
                 bizNo={doc.recipient_business_number ?? ""}
+                phone={doc.recipient_phone}
+                email={doc.recipient_email}
                 image={client?.image ?? null}
                 signedAt={client?.signed_at ?? null}
               />
@@ -205,6 +207,8 @@ export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: 
                 person={`대표 ${provider.representative}`}
                 address={provider.address}
                 bizNo={provider.business_number}
+                phone={provider.phone}
+                email={provider.email}
                 image={seal}
                 signedAt={providerSig?.signed_at ?? null}
                 stamp
@@ -591,6 +595,8 @@ function SignatureBlock({
   person,
   address,
   bizNo,
+  phone,
+  email,
   image,
   signedAt,
   stamp = false,
@@ -600,6 +606,9 @@ function SignatureBlock({
   person: string;
   address?: string;
   bizNo?: string;
+  /** 계약서: 제31조 통지 조항이 "계약서에 적힌 연락처(전자우편 포함)"를 가리키므로 양쪽 모두 적는다. */
+  phone?: string;
+  email?: string;
   image: string | null;
   signedAt: string | null;
   stamp?: boolean;
@@ -611,6 +620,8 @@ function SignatureBlock({
         <Row k="상호" v={company} />
         {bizNo !== undefined && <Row k="사업자번호" v={bizNo} />}
         {address !== undefined && <Row k="주소" v={address} />}
+        {phone !== undefined && <Row k="연락처" v={phone} />}
+        {email !== undefined && <Row k="이메일" v={email} />}
         <Row k={stamp ? "대표자" : "서명자"} v={person} />
       </dl>
       <div className="doc-sig-line">
