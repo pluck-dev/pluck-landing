@@ -31,9 +31,11 @@ import {
   planOf,
   PROVIDER_FILE_KINDS,
   PROVIDER_FILE_LABELS,
+  quoteTermsText,
   shareMessage,
   statusLabel,
   todayKst,
+  WARRANTY_TOKEN,
   type PaymentPlan,
   type ProviderFileKind,
 } from "@/lib/documents/format";
@@ -409,6 +411,8 @@ type FormVariant = {
   /** 결제 조건 select. "auto" = text follows this option's 공급가 (500만원 rule). */
   payment_plan: PaymentPlan;
   payment_terms: string;
+  /** 0013 이 안의 예상 기간 (안별 견적만, 비면 견적서 전체 예상 기간). */
+  duration: string;
 };
 
 type FormAnnex = {
@@ -436,6 +440,8 @@ type Form = {
   recipient_address: string;
   issue_date: string;
   valid_until: string;
+  /** Quote (0013): 예상 기간 → options.duration. */
+  duration: string;
   term_start: string;
   term_end: string;
   variants: FormVariant[];
@@ -483,6 +489,7 @@ function formFrom(doc: DocumentRow): Form {
         items: formItems(o.items),
         payment_plan: planOf(o.payment_terms, o.subtotal, o.payment_plan),
         payment_terms: o.payment_terms,
+        duration: o.duration ?? "",
       }))
     : [
         {
@@ -494,6 +501,7 @@ function formFrom(doc: DocumentRow): Form {
           payment_plan:
             doc.kind === "quote" ? planOf(doc.payment_terms, doc.subtotal, doc.options.payment_plan) : "custom",
           payment_terms: doc.payment_terms,
+          duration: "",
         },
       ];
   return {
@@ -510,6 +518,7 @@ function formFrom(doc: DocumentRow): Form {
     recipient_address: doc.recipient_address,
     issue_date: doc.issue_date,
     valid_until: doc.valid_until ?? "",
+    duration: doc.options.duration ?? "",
     term_start: doc.term_start ?? "",
     term_end: doc.term_end ?? "",
     variants,
@@ -555,6 +564,7 @@ function newForm(kind: DocumentKind, settings: DocumentSettingsRow): Form {
     recipient_address: "",
     issue_date: today,
     valid_until: kind === "quote" ? addDays(today, settings.quote_valid_days) : "",
+    duration: "",
     term_start: "",
     term_end: "",
     variants: [
@@ -566,10 +576,12 @@ function newForm(kind: DocumentKind, settings: DocumentSettingsRow): Form {
         items: [blankItem()],
         payment_plan: kind === "quote" ? "auto" : "custom",
         payment_terms: kind === "quote" ? autoPaymentTerms(0) : "",
+        duration: "",
       },
     ],
     active: 0,
-    notes: "",
+    // 0013: a new quote starts with the 기본 견적 조건 from settings (하자보수 = settings months).
+    notes: kind === "quote" ? quoteTermsText(settings.quote_terms, settings.warranty_months) : "",
     body: "",
     annexes: [],
     deposit_percent: String(deposit),
@@ -629,6 +641,7 @@ function pricedOptions(form: Form) {
       items: itemsOf(v),
       payment_plan: v.payment_plan,
       payment_terms: termsOf(form.kind, v),
+      duration: v.duration,
     }),
   );
 }
@@ -716,6 +729,7 @@ function toInput(form: Form, id: string | null): DraftInput {
           items: draftItems(v),
           payment_plan: v.payment_plan,
           payment_terms: termsOf(form.kind, v),
+          duration: v.duration.trim(),
         }))
       : null,
     notes: form.notes,
@@ -745,7 +759,7 @@ function toInput(form: Form, id: string | null): DraftInput {
             original_contract: form.original_contract.trim(),
             original_date: form.original_date || null,
           }
-        : { payment_plan: first.payment_plan },
+        : { payment_plan: first.payment_plan, duration: form.duration.trim() },
   };
 }
 
@@ -761,6 +775,8 @@ function providerFrom(settings: DocumentSettingsRow): DocumentProvider {
     ...(settings.bank_name ? { bank_name: settings.bank_name } : {}),
     ...(settings.bank_account ? { bank_account: settings.bank_account } : {}),
     ...(settings.bank_holder ? { bank_holder: settings.bank_holder } : {}),
+    ...(settings.business_type ? { business_type: settings.business_type } : {}),
+    ...(settings.business_item ? { business_item: settings.business_item } : {}),
   };
 }
 
@@ -810,7 +826,7 @@ function paperFromForm(form: Form, doc: DocumentRow | null, all: DocumentRow[]):
     notes: form.notes,
     payment_terms: termsOf(form.kind, form.variants[0]),
     body: form.body,
-    options: form.kind === "contract" ? { template: form.template } : {},
+    options: form.kind === "contract" ? { template: form.template } : { duration: form.duration.trim() || undefined },
     quote_options: multi ? pricedOptions(form) : null,
     selected_option: null,
     annexes:
@@ -1295,10 +1311,23 @@ function Editor({
                   <input className="adm-input adm-input-date" type="date" value={form.issue_date} required onChange={(e) => set("issue_date", e.target.value)} />
                 </label>
                 {form.kind === "quote" ? (
-                  <label>
-                    유효기간
-                    <input className="adm-input adm-input-date" type="date" value={form.valid_until} onChange={(e) => set("valid_until", e.target.value)} />
-                  </label>
+                  <>
+                    <label>
+                      유효기간
+                      <input className="adm-input adm-input-date" type="date" value={form.valid_until} onChange={(e) => set("valid_until", e.target.value)} />
+                    </label>
+                    <label>
+                      예상 기간
+                      <input
+                        className="adm-input"
+                        value={form.duration}
+                        maxLength={60}
+                        placeholder="예: 착수 후 약 3개월"
+                        data-testid="quote-duration"
+                        onChange={(e) => set("duration", e.target.value)}
+                      />
+                    </label>
+                  </>
                 ) : (
                   <>
                     <label>
@@ -1466,7 +1495,7 @@ function Editor({
                   </div>
                   <label className="adm-label">
                     비고
-                    <textarea className="adm-input" rows={3} maxLength={4000} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
+                    <textarea className="adm-input" rows={8} maxLength={4000} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
                   </label>
                 </div>
               </Section>
@@ -1564,6 +1593,7 @@ function OptionsBar({
             items: [blankItem()],
             payment_plan: "auto",
             payment_terms: autoPaymentTerms(0),
+            duration: "",
           };
       return { ...f, variants: [...variants, next], active: n };
     });
@@ -1649,6 +1679,17 @@ function OptionsBar({
             maxLength={300}
             placeholder="예: 핵심 기능만 빠르게 오픈"
             onChange={(e) => patch({ summary: e.target.value })}
+          />
+        </label>
+        <label>
+          이 안의 예상 기간
+          <input
+            className="adm-input"
+            value={v.duration}
+            maxLength={60}
+            placeholder="비우면 견적서 예상 기간을 따라요"
+            data-testid="option-duration"
+            onChange={(e) => patch({ duration: e.target.value })}
           />
         </label>
       </div>
@@ -2396,6 +2437,9 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
                   bank_name: v("bank_name"),
                   bank_account: v("bank_account"),
                   bank_holder: v("bank_holder"),
+                  business_type: v("business_type"),
+                  business_item: v("business_item"),
+                  quote_terms: v("quote_terms"),
                 });
                 if (!r.ok) throw new Error(r.error);
                 await refresh();
@@ -2435,6 +2479,20 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
               <input name="address" className="adm-input" defaultValue={settings.address} maxLength={200} />
             </label>
             <label>
+              업태
+              <input name="business_type" className="adm-input" defaultValue={settings.business_type} placeholder="예: 정보통신업" maxLength={60} />
+            </label>
+            <label>
+              종목
+              <input
+                name="business_item"
+                className="adm-input"
+                defaultValue={settings.business_item}
+                placeholder="예: 응용 소프트웨어 개발 및 공급업"
+                maxLength={100}
+              />
+            </label>
+            <label>
               입금 은행
               <input name="bank_name" className="adm-input" defaultValue={settings.bank_name} placeholder="예: 카카오뱅크" maxLength={40} />
             </label>
@@ -2469,6 +2527,17 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
               견적 유효기간 (일)
               <input name="quote_valid_days" className="adm-input" defaultValue={settings.quote_valid_days} inputMode="numeric" />
             </label>
+            <label className="adm-span-2">
+              기본 견적 조건 (새 견적서 비고에 미리 채워져요)
+              <textarea
+                name="quote_terms"
+                className="adm-input"
+                rows={9}
+                maxLength={3000}
+                defaultValue={settings.quote_terms}
+                data-testid="settings-quote-terms"
+              />
+            </label>
             <div className="adm-form-actions">
               <button className="adm-btn adm-btn-primary" disabled={busy}>
                 저장
@@ -2481,6 +2550,10 @@ function Settings({ settings, seal }: { settings: DocumentSettingsRow; seal: str
           <p className="adm-footnote">
             입금 계좌(은행·계좌번호)를 넣으면 견적서 공급자 칸과 계약서 개요에 &lsquo;입금 계좌&rsquo;로 찍히고, 새로 만드는 계약서 제6조에 계좌가
             적혀요. 발송할 때 문서마다 복사돼서, 나중에 바꿔도 이미 보낸 문서는 그대로예요.
+          </p>
+          <p className="adm-footnote">
+            업태·종목은 견적서 공급자 칸에 찍혀요(비우면 줄이 안 나와요). 기본 견적 조건의 &lsquo;{WARRANTY_TOKEN}&rsquo;은 새 견적서를 만들 때 위
+            하자보수 기간(예: 3개월)으로 바뀌고, 0개월이면 그 줄은 빠져요. 이미 만든 견적서는 안 바뀌어요.
           </p>
         </Section>
 

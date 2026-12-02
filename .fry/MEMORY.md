@@ -452,7 +452,7 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - probe.mjs <url> motion|reduce <prefix> (10개 연출 순회), desk.mjs(1440 휠·클릭·mousedown), sign.mjs(서명 이벤트 타임라인), replay.mjs(재방문 봉투·reduce 영상 탭), rec.mjs(터치 점 표시 녹화 → ffmpeg mp4). 결과·진단: discord-codex-bridge data/outputs/1526768620972019765/2026-11-13T07-18-57-411Z/diagnosis.md.
 - 확인 못 함: 실제 삼성 설정·진동·소리 체감, 삼성 인터넷·카카오 인앱·iOS 의 pan-down/길게 누르기 차이, 실제 서버 성공 후 봉투.
 
-# 견적서·계약서(documents): 0005/0006/0007 마이그레이션, 계약서 문구 수정 제안·확인(document_revisions), /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 계약서 에디터(Tiptap↔light markdown: 서식·정렬·중첩 목록·찾기·조 번호 정리·붙여넣기), 계약서 템플릿 4종(options.template), 별첨 프리셋, 복사 작성, 안별 견적(A안/B안 quote_options), 서버 PDF(@sparticuz/chromium), 픽스처 e2e, 입금 계좌·사업자등록증·통장 사본(0011)
+# 견적서·계약서(documents): 0005/0006/0007 마이그레이션, 계약서 문구 수정 제안·확인(document_revisions), /d/[token] 공개 서명, 열람 비밀번호(보낸 날짜) gate, 결제 조건 500만원 규칙, 계약서 에디터(Tiptap↔light markdown: 서식·정렬·중첩 목록·찾기·조 번호 정리·붙여넣기), 계약서 템플릿 4종(options.template), 별첨 프리셋, 복사 작성, 안별 견적(A안/B안 quote_options), 서버 PDF(@sparticuz/chromium), 픽스처 e2e, 입금 계좌·사업자등록증·통장 사본(0011), 견적서 업태·종목·예상 기간·기본 견적 조건(0013)
 
 ## 구조와 WHY (2026-11-30, 오너: "견적서·계약서 작성, QR 열람, 서명, 프린트")
 - 테이블: documents / document_signatures(감사 기록, admin 은 select·insert 만) / document_events(열람·서명·PDF 기록 = 레이트 리밋 기준) / document_settings(1행: 공급자 정보·도장 경로·기본 선금%/하자보수/법원) / document_counters. 기존 테이블은 안 건드림 → activity_log.entity 에 'document' 를 추가하지 않고 document_events 로 따로 기록.
@@ -560,6 +560,15 @@ ec.mjs): flt-glass-pane 대기 + 4.5s 후 기록 탭 → '월요일 상체' 루�
 - 업로드 = 서버 액션 saveProviderFile(FormData, getAdmin 재검사), 형식은 이름·mime 이 아니라 **매직 바이트**(%PDF- / PNG+IHDR / FFD8FF). **한도 4MB**(오너 요청은 5MB 였지만 Vercel 함수 요청 본문 상한 4.5MB) → next.config experimental.serverActions.bodySizeLimit "4.5mb"(기본 1MB, 모든 액션에 적용됨). 관리자 미리보기·문서 화면 버튼 = /api/documents/provider-files/<kind>(?inline), 기록 안 함.
 - 0011 미적용 상태에서 배포되면: 설정 읽기는 normalizeSettings 로 빈 값(화면 정상), 설정 저장·파일 올리기는 "0011 을 먼저 적용" 안내로 실패. 버킷 mime 제한 때문에 0011 전엔 PDF/JPG 업로드가 Storage 에서 거부됨.
 - 확인: C:\Temp\pluck-docs5 — setup.sh <db>(0001~0010 + 0011 두 번), t11.sql(길이·경로 check), e2e11.mjs(픽스처 62개: 가짜 PDF 거부, 확장자 속인 PNG 는 png 로 저장, 계좌 전/후 스냅샷, 제6조 문장, 템플릿 다시 넣기 왕복, 게이트 303·다른 문서 쿠키 303, 다운로드 헤더·바이트, 인쇄/서버 PDF 에 계좌 있고 버튼 없음, 360/390 넘침 0, 무효 후 다운로드, 파일 삭제 후 404), out/ 스크린샷·PDF. 개인사업자 사업자등록증(명)에 주민번호가 보이면 뒷자리 가린 파일을 올리라고 설정 화면에 적어 둠.
+
+## 견적서 기본양식 보강: 업태·종목, 예상 기간, 기본 견적 조건 (0013, 2026-12-02, 오너: "견적서 기본양식에서 빠진 게 있는지 봐줘")
+- 업태·종목 = document_settings.business_type/business_item(''=미설정, 60/100자 check). 계좌(0011)와 **같은 규칙**: providerFromSettings·관리자 providerFrom 이 값 있을 때만 스냅샷에 넣고, canonicalContent 도 값 있을 때만 → 0013 이전 문서 해시·출력 불변(공급자 표 6줄 그대로). 견적서 공급자 표에서 **주소 다음**(표준 견적서 순서), 비면 줄 없음. 계약서 을 서명 블록엔 안 넣음(오너 결정).
+- 예상 기간 = 견적 options.duration(jsonb, 마이그레이션 없음, 60자). saveDraft 가 quote options 를 통째로 다시 만들기 때문에 duration 을 거기서 따로 살려야 함(빠뜨리면 저장 시 사라짐). 빈 값은 저장 안 함. 종이 QuoteTop dl 의 "예상 기간" 줄. **안별**: QuoteOption.duration(안 편집 카드 "이 안의 예상 기간", priceOption 이 값 있을 때만 저장, canonicalContent quote_options 에 `duration || undefined`) → OptionBlock 요약 아래 "예상 기간: …". 견적서 전체 값은 그대로 QuoteTop 에 나옴(안별 값이 덮어쓰지 않음, 비교표 열은 안 만듦). 계약서 만들기로는 안 넘어감(계약서는 계약 기간 칸이 따로 있음).
+- 기본 견적 조건 = document_settings.quote_terms(3000자, DB default = format.ts DEFAULT_QUOTE_TERMS 와 **글자까지 같아야 함** — test/quote-terms.test.mjs 가 마이그레이션 리터럴과 비교). **새 견적서 newForm 에서만** 비고(notes)에 채움 → 기존·복사·새 버전 견적은 안 바뀜. 하자보수 줄은 토큰 `{하자보수 기간}` 을 quoteTermsText 가 설정 warranty_months 로 "N개월" 치환, 0개월이면 그 줄 삭제(하드코딩 3 금지가 오너 요구). 설정에서 비우면 새 견적 비고도 빈칸. 종이 제목은 계속 "비고"(옛 견적 출력 불변 때문에 이름 안 바꿈). 비고 칸 rows 8.
+- 0013 미적용 배포: 설정 읽기는 normalizeSettings 로 빈 업태·종목 + 기본 조건(화면 정상, 새 견적 비고도 채워짐), 설정 저장만 "0013 을 먼저 적용" 안내로 실패. 0013 은 add column/check 만이라 SQL Editor 확인 다이얼로그 없음(주석에도 drop 이라는 단어를 안 씀 — 키워드 검사 대비).
+- 빠진 것 검토 결과(구현 안 함): 공급자 담당자 칸(1인 사업자라 대표=담당, 연락처·이메일이 이미 있음), 품목별 세액 열(합계표에 부가세 있음), 할인 줄, 납품 장소(SW 라 해당 없음).
+- 함정: 비고 textarea 의 접근성 이름에 textarea 값이 섞여 getByLabel("비고", {exact:true}) 가 안 잡힘 → e2e 는 xpath `//label[normalize-space(text()[1])='비고']/textarea`. 설정 화면이 길어져 e2e11 의 도장 그리기(뷰포트 밖 좌표)가 실패 → 그리기 전에 scrollIntoViewIfNeeded 한 사본 C:\Temp\pluck-docs5\e2e11b.mjs 를 쓴다. 8줄 조건이 붙으면 1품목 견적도 비고가 2쪽으로 넘어감(.doc-term break-inside:avoid, 의도된 동작).
+- 확인: C:\Temp\pluck-docs8 — setup.sh <db>(0001~0012 + 0013 두 번), t13.sql(기존 행 보존·기본 조건 8줄·check 3개·NULL 거부), e2e13.mjs(픽스처 47개: 설정 저장·61자 거부, 새 견적 비고 6개월 치환, 기존 draft 비고 불변, 예상 기간 저장·복원, 발송 스냅샷, 발송 후 설정 바꿔도 공개·PDF 는 스냅샷, 서버/인쇄 PDF 텍스트, 옛 견적 6줄, 안별 기간, 360/390 넘침 0), out/server-quote-p1.png·p2.png.
 
 ## 문서 링크 미리보기(카톡·SNS) — 2026-11-30
 - /d/[token] 의 generateMetadata 가 종류(견적서/계약서)만 드러내는 OG 카드를 준다(public/og/{quote,contract,document}.png, 1200x630). 제목·고객·번호·금액은 게이트 뒤라 미리보기에 절대 넣지 않는다. draft·없는 토큰은 중립 "문서" 카드.

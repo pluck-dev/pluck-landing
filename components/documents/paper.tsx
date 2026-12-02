@@ -271,6 +271,7 @@ function QuoteTop({
             {doc.recipient_email && <Row k="이메일" v={doc.recipient_email} />}
             <Row k="견적일" v={longDate(doc.issue_date)} />
             {doc.valid_until && <Row k="유효기간" v={`${longDate(doc.valid_until)}까지`} />}
+            {doc.options?.duration && <Row k="예상 기간" v={doc.options.duration} />}
           </dl>
           {doc.title && <p className="doc-to-title">건명: {doc.title}</p>}
           <p className="doc-to-lead">아래와 같이 견적합니다.</p>
@@ -351,6 +352,7 @@ function OptionBlock({
         <span className="doc-option-total">₩{formatNumber(option.total)}</span>
       </div>
       {option.summary && <p className="doc-option-summary">{option.summary}</p>}
+      {option.duration && <p className="doc-option-duration">예상 기간: {option.duration}</p>}
       <ItemsTable items={option.items} subtotal={option.subtotal} vat={option.vat} total={option.total} />
       {option.payment_terms && (
         <div className="doc-term doc-option-terms">
@@ -423,6 +425,19 @@ function ProviderTable({ provider, seal }: { provider: DocumentProvider; seal: s
           <th scope="row">주소</th>
           <td>{provider.address}</td>
         </tr>
+        {/* 0013: 표준 견적서 공급자란 순서(주소 다음 업태·종목). 옛 스냅샷엔 없음 → 줄 없음. */}
+        {provider.business_type && (
+          <tr>
+            <th scope="row">업태</th>
+            <td>{provider.business_type}</td>
+          </tr>
+        )}
+        {provider.business_item && (
+          <tr>
+            <th scope="row">종목</th>
+            <td>{provider.business_item}</td>
+          </tr>
+        )}
         <tr>
           <th scope="row">연락처</th>
           <td>{provider.phone}</td>

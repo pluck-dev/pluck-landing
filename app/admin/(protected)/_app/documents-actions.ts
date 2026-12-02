@@ -86,6 +86,9 @@ function failure(error: unknown): Fail {
   if (/bank_|business_cert_path|bankbook_path/.test(message) && /column|schema cache/i.test(message)) {
     return { ok: false, error: "입금 계좌·파일 칸이 아직 없어요. supabase/migrations/0011_document_payment_account.sql 을 먼저 적용해 주세요." };
   }
+  if (/business_type|business_item|quote_terms/.test(message) && /column|schema cache/i.test(message)) {
+    return { ok: false, error: "업태·종목·기본 견적 조건 칸이 아직 없어요. supabase/migrations/0013_quote_paper_fields.sql 을 먼저 적용해 주세요." };
+  }
   return { ok: false, error: message };
 }
 
@@ -161,6 +164,7 @@ const optionSchema = z.object({
   items: z.array(itemSchema).max(80),
   payment_plan: planSchema.optional(),
   payment_terms: text(2000),
+  duration: text(60).optional(),
 });
 
 const annexSchema = z.object({
@@ -214,6 +218,7 @@ const draftSchema = z.object({
       included_hours: z.coerce.number().int().min(0).max(200).optional(),
       original_contract: z.string().trim().max(120).optional(),
       original_date: date.optional(),
+      duration: z.string().trim().max(60, "예상 기간은 60자까지예요.").optional(),
     })
     .default({}),
 });
@@ -243,6 +248,8 @@ export async function saveDraft(raw: DraftInput): Promise<Ok<{ doc: DocumentRow 
       annexes: [],
     };
     if (row.kind === "quote") {
+      // 0013 예상 기간 (quote-level). Stored only when set, so quotes without it hash as before.
+      const duration = row.options.duration?.trim() ?? "";
       if (rawOptions && rawOptions.length >= 2) {
         // 안별 견적: every option is priced on its own (500만원 rule on its own 공급가);
         // the legacy columns mirror the first option so list/number/totals keep working.
@@ -258,6 +265,7 @@ export async function saveDraft(raw: DraftInput): Promise<Ok<{ doc: DocumentRow 
             items: o.items,
             payment_plan: o.payment_plan ?? null,
             payment_terms: o.payment_terms,
+            duration: o.duration,
           });
         });
         const first = opts[0];
@@ -269,6 +277,7 @@ export async function saveDraft(raw: DraftInput): Promise<Ok<{ doc: DocumentRow 
         row.options = {
           payment_plan: first.payment_plan,
           ...(first.deposit_percent === undefined ? {} : { deposit_percent: first.deposit_percent }),
+          ...(duration ? { duration } : {}),
         };
         row.quote_options = opts;
       } else {
@@ -277,7 +286,11 @@ export async function saveDraft(raw: DraftInput): Promise<Ok<{ doc: DocumentRow 
         const plan = row.options.payment_plan ?? planOf(row.payment_terms, totals.subtotal);
         if (plan === "auto") row.payment_terms = autoPaymentTerms(totals.subtotal);
         const deposit = planDeposit(plan, totals.subtotal, row.payment_terms);
-        row.options = { payment_plan: plan, ...(deposit === null ? {} : { deposit_percent: deposit }) };
+        row.options = {
+          payment_plan: plan,
+          ...(deposit === null ? {} : { deposit_percent: deposit }),
+          ...(duration ? { duration } : {}),
+        };
       }
     } else {
       const self = { ...(id ? await repo.get(id) : null), ...row, id: id ?? "" } as DocumentRow;
@@ -603,6 +616,10 @@ const settingsSchema = z.object({
     .refine((v) => v === "" || /^[0-9][0-9 -]{4,38}[0-9]$/.test(v), "계좌번호는 숫자와 하이픈(-)으로 적어 주세요.")
     .default(""),
   bank_holder: z.string().trim().max(60, "예금주는 60자까지예요.").default(""),
+  // 0013 업태·종목 + 새 견적서 비고에 채우는 기본 견적 조건.
+  business_type: z.string().trim().max(60, "업태는 60자까지예요.").default(""),
+  business_item: z.string().trim().max(100, "종목은 100자까지예요.").default(""),
+  quote_terms: z.string().trim().max(3000, "기본 견적 조건은 3,000자까지예요.").default(""),
 });
 
 export type SettingsInput = z.input<typeof settingsSchema>;

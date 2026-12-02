@@ -868,6 +868,10 @@
   color: var(--doc-muted);
   break-after: avoid;
 }
+.doc-option-duration {
+  margin: 1.2mm 0 0;
+  break-after: avoid;
+}
 .doc-option.is-approved .doc-option-head {
   border-left-color: var(--doc-blue);
   background: #eef2ff;

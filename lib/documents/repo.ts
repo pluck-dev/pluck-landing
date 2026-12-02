@@ -19,7 +19,7 @@ import type {
   RevisionParty,
   RevisionStatus,
 } from "@/lib/supabase/types";
-import { DEFAULT_PROVIDER } from "./format";
+import { DEFAULT_PROVIDER, DEFAULT_QUOTE_TERMS } from "./format";
 
 /**
  * Data access for 견적서·계약서. Two implementations behind one interface:
@@ -103,9 +103,12 @@ const DEFAULT_SETTINGS: DocumentSettingsRow = {
   bank_holder: "",
   business_cert_path: null,
   bankbook_path: null,
+  business_type: "",
+  business_item: "",
+  quote_terms: DEFAULT_QUOTE_TERMS,
 };
 
-/** 0011 columns are absent before the migration (and in older fixture files) → empty. */
+/** 0011/0013 columns are absent before the migration (and in older fixture files) → empty / default terms. */
 function normalizeSettings(row: DocumentSettingsRow): DocumentSettingsRow {
   return {
     ...row,
@@ -114,6 +117,9 @@ function normalizeSettings(row: DocumentSettingsRow): DocumentSettingsRow {
     bank_holder: row.bank_holder ?? "",
     business_cert_path: row.business_cert_path ?? null,
     bankbook_path: row.bankbook_path ?? null,
+    business_type: row.business_type ?? "",
+    business_item: row.business_item ?? "",
+    quote_terms: row.quote_terms ?? DEFAULT_QUOTE_TERMS,
   };
 }
 

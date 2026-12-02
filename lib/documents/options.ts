@@ -48,6 +48,7 @@ export function priceOption(input: {
   items: Pick<DocumentItem, "name" | "description" | "qty" | "unit" | "unit_price">[];
   payment_plan?: PaymentPlan | null;
   payment_terms: string;
+  duration?: string;
 }): QuoteOption {
   const items = input.items.map((item) => ({
     name: item.name,
@@ -70,6 +71,8 @@ export function priceOption(input: {
     payment_plan: plan,
     ...(deposit === null ? {} : { deposit_percent: deposit }),
     payment_terms,
+    // 0013 안별 예상 기간: only stored when set (older options have none).
+    ...(input.duration?.trim() ? { duration: input.duration.trim() } : {}),
   };
 }
 

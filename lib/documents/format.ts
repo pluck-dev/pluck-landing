@@ -57,6 +57,33 @@ export function bankAccountText(p: Pick<DocumentProvider, "bank_name" | "bank_ac
   return holder ? `${bank} ${account}, 예금주 ${holder}` : `${bank} ${account}`;
 }
 
+/**
+ * 0013 기본 견적 조건 (document_settings.quote_terms default — keep identical to the migration).
+ * Prefilled into a NEW quote's 비고 through quoteTermsText().
+ */
+export const WARRANTY_TOKEN = "{하자보수 기간}";
+export const DEFAULT_QUOTE_TERMS = [
+  "- 본 견적은 유효기간까지 유효하며, 이후에는 금액과 일정이 달라질 수 있습니다.",
+  "- 견적 금액은 부가가치세 포함 금액입니다.",
+  "- 견적 범위에 없는 기능 추가·변경은 별도로 협의합니다.",
+  "- 서버·도메인·결제대행(PG)·문자·메일 발송 등 외부 서비스의 가입비와 이용료는 고객 부담이며 견적에 포함되지 않습니다.",
+  "- 상품 사진·문구 등 콘텐츠 제작은 포함되지 않습니다.",
+  `- 검수 완료 후 ${WARRANTY_TOKEN}간 개발 범위 안의 결함은 무상으로 수정합니다.`,
+  "- 소스코드와 저작재산권은 대금 완납 후 인도·이전됩니다.",
+  "- 세부 조건은 계약서에 따릅니다.",
+].join("\n");
+
+/** Settings terms → 비고 text: "{하자보수 기간}" = "N개월"; with 0 months that line is dropped. */
+export function quoteTermsText(terms: string, warrantyMonths: number) {
+  const months = Math.max(0, Math.round(Number(warrantyMonths) || 0));
+  return terms
+    .split("\n")
+    .filter((line) => months > 0 || !line.includes(WARRANTY_TOKEN))
+    .map((line) => line.split(WARRANTY_TOKEN).join(`${months}개월`))
+    .join("\n")
+    .trim();
+}
+
 /** 플럭 사업자등록증·통장 사본 (document settings files, downloadable from /d/[token]). */
 export const PROVIDER_FILE_KINDS = ["business-cert", "bankbook"] as const;
 export type ProviderFileKind = (typeof PROVIDER_FILE_KINDS)[number];

@@ -273,6 +273,8 @@ export type DocumentOptions = {
   included_hours?: number;
   original_contract?: string;
   original_date?: string | null;
+  /** Quote (0013): 예상 기간 (작업·납품 기간), free text like "착수 후 약 3개월". */
+  duration?: string;
 };
 
 // 0006_document_options_annexes.sql -------------------------------------------
@@ -290,6 +292,8 @@ export type QuoteOption = {
   payment_plan: "auto" | "100" | "70" | "50" | "custom";
   deposit_percent?: number;
   payment_terms: string;
+  /** 0013: this 안's 예상 기간 (overrides the quote-level options.duration on its block). */
+  duration?: string;
 };
 
 /** The option the client approved (set once, while signing). */
@@ -339,6 +343,9 @@ export type DocumentProvider = {
   bank_name?: string;
   bank_account?: string;
   bank_holder?: string;
+  /** 0013 업태·종목. Absent in older snapshots (= rows not printed). */
+  business_type?: string;
+  business_item?: string;
 };
 
 export type DocumentRow = {
@@ -411,6 +418,10 @@ export type DocumentSettingsRow = DocumentProvider & {
   bank_holder: string;
   business_cert_path: string | null;
   bankbook_path: string | null;
+  /** 0013: 업태·종목 ('' until set) + 새 견적서 비고에 채우는 기본 견적 조건. */
+  business_type: string;
+  business_item: string;
+  quote_terms: string;
 };
 
 export type DocumentSignatureRow = {

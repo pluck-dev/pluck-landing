@@ -88,6 +88,7 @@ export function canonicalContent(doc: DocumentRow, provider: DocumentProvider) {
           vat: Number(o.vat),
           total: Number(o.total),
           payment_terms: o.payment_terms,
+          duration: o.duration || undefined,
         }))
       : undefined,
     selected_option: doc.selected_option
@@ -110,6 +111,9 @@ export function canonicalContent(doc: DocumentRow, provider: DocumentProvider) {
       bank_name: provider.bank_name || undefined,
       bank_account: provider.bank_account || undefined,
       bank_holder: provider.bank_holder || undefined,
+      // 0013 업태·종목: same rule (absent → old documents hash as before).
+      business_type: provider.business_type || undefined,
+      business_item: provider.business_item || undefined,
     },
   };
 }
@@ -146,6 +150,9 @@ export function providerFromSettings(settings: DocumentSettingsRow): DocumentPro
     ...(settings.bank_name ? { bank_name: settings.bank_name } : {}),
     ...(settings.bank_account ? { bank_account: settings.bank_account } : {}),
     ...(settings.bank_holder ? { bank_holder: settings.bank_holder } : {}),
+    // 0013 업태·종목: frozen at send like the rest; empty stays out.
+    ...(settings.business_type ? { business_type: settings.business_type } : {}),
+    ...(settings.business_item ? { business_item: settings.business_item } : {}),
   };
 }
 
