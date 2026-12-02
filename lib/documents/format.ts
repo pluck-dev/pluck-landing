@@ -207,6 +207,7 @@ type PasscodeDoc = {
   sent_at: string | null;
   issue_date: string;
   recipient_business_number?: string | null;
+  recipient_phone?: string | null;
 };
 
 /** 10 digits of the recipient's 사업자등록번호, or null when it isn't a full number. */
@@ -215,22 +216,42 @@ export function businessDigits(value: string | null | undefined) {
   return digits.length === 10 ? digits : null;
 }
 
-/**
- * Which rule this document's 열람 비밀번호 follows (오너 규칙, 0009): a quote with the
- * client's 사업자등록번호 → that number (10자리); everything else → 보낸 날짜 (8자리).
- */
-export function passcodeKind(doc: PasscodeDoc): "business" | "date" {
-  return doc.kind === "quote" && businessDigits(doc.recipient_business_number) ? "business" : "date";
+/** Last 4 digits of the recipient's phone, or null when there aren't 4 digits. */
+export function phoneLast4(value: string | null | undefined) {
+  const digits = (value ?? "").replace(/\D/g, "");
+  return digits.length >= 4 ? digits.slice(-4) : null;
 }
 
-/** "사업자등록번호 10자리" / "보낸 날짜 8자리" — said next to the code everywhere. */
+export type PasscodeKind = "business" | "contract" | "date";
+
+/**
+ * Which rule this document's 열람 비밀번호 follows (오너 규칙):
+ * - 견적서 + 사업자등록번호 10자리 → 그 10자리 (0009)
+ * - 계약서 + 사업자등록번호 + 연락처 → 사업자번호 앞 3자리 + 연락처 끝 4자리 = 7자리 (2026-12-02)
+ * - 그 밖에는 보낸 날짜 8자리.
+ */
+export function passcodeKind(doc: PasscodeDoc): PasscodeKind {
+  const brn = businessDigits(doc.recipient_business_number);
+  if (doc.kind === "quote" && brn) return "business";
+  if (doc.kind === "contract" && brn && phoneLast4(doc.recipient_phone)) return "contract";
+  return "date";
+}
+
+/** Said next to the code everywhere (admin, share message, link preview). */
 export function passcodeHint(doc: PasscodeDoc) {
-  return passcodeKind(doc) === "business" ? "사업자등록번호 10자리" : "보낸 날짜 8자리";
+  const kind = passcodeKind(doc);
+  if (kind === "business") return "사업자등록번호 10자리";
+  if (kind === "contract") return "사업자등록번호 앞 3자리 + 연락처 끝 4자리";
+  return "보낸 날짜 8자리";
 }
 
 /** The code itself. Date = sent_at's date in Asia/Seoul (never-sent → issue_date). */
 export function documentPasscode(doc: PasscodeDoc) {
-  if (passcodeKind(doc) === "business") return businessDigits(doc.recipient_business_number) as string;
+  const kind = passcodeKind(doc);
+  if (kind === "business") return businessDigits(doc.recipient_business_number) as string;
+  if (kind === "contract") {
+    return (businessDigits(doc.recipient_business_number) as string).slice(0, 3) + (phoneLast4(doc.recipient_phone) as string);
+  }
   const date = doc.sent_at ? kstDate.format(new Date(doc.sent_at)) : doc.issue_date.slice(0, 10);
   return date.replace(/-/g, "");
 }

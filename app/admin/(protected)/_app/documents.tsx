@@ -1028,7 +1028,10 @@ function Editor({
     run(async () => {
       if (!doc) return;
       const ok = window.confirm(
-        `발송하면 링크와 QR이 만들어지고, 이후에는 내용을 고칠 수 없어요(고치려면 새 버전).\n메일이나 문자는 보내지 않아요. 링크를 직접 전달해 주세요.\n\n받는 분은 열람 비밀번호 = ${passcodeKind({ kind: form.kind, sent_at: null, issue_date: form.issue_date, recipient_business_number: form.recipient_business_number }) === "business" ? `사업자등록번호 10자리(${businessDigits(form.recipient_business_number)})` : `보낸 날짜 8자리(오늘 보내면 ${todayKst().replace(/-/g, "")})`}를 입력해야 열 수 있어요.\n\n발송할까요?`,
+        `발송하면 링크와 QR이 만들어지고, 이후에는 내용을 고칠 수 없어요(고치려면 새 버전).\n메일이나 문자는 보내지 않아요. 링크를 직접 전달해 주세요.\n\n받는 분은 열람 비밀번호 = ${(() => {
+          const pd = { kind: form.kind, sent_at: new Date().toISOString(), issue_date: form.issue_date, recipient_business_number: form.recipient_business_number, recipient_phone: form.recipient_phone };
+          return `${passcodeHint(pd)}(${documentPasscode(pd)})`;
+        })()}를 입력해야 열 수 있어요.\n\n발송할까요?`,
       );
       if (!ok) return;
       const saved = await saveDraft(toInput(form, doc.id));
@@ -1279,7 +1282,9 @@ function Editor({
                   />
                   <span className="adm-muted">
                     {form.kind === "contract"
-                      ? "계약서의 갑(발주자) 칸에 들어가요. 열람 비밀번호는 계약서라 보낸 날짜 8자리예요."
+                      ? passcodeKind({ kind: "contract", sent_at: null, issue_date: form.issue_date, recipient_business_number: form.recipient_business_number, recipient_phone: form.recipient_phone }) === "contract"
+                        ? "계약서의 갑(발주자) 칸에 들어가요. 열람 비밀번호는 이 번호 앞 3자리 + 연락처 끝 4자리예요."
+                        : "계약서의 갑(발주자) 칸에 들어가요. 사업자번호와 연락처를 둘 다 넣으면 열람 비밀번호가 '사업자번호 앞 3자리 + 연락처 끝 4자리'가 돼요(없으면 보낸 날짜 8자리)."
                       : businessDigits(form.recipient_business_number)
                         ? "열람 비밀번호가 이 사업자등록번호 10자리가 돼요."
                         : "입력하면 열람 비밀번호가 사업자등록번호가 돼요. 비워 두면 보낸 날짜 8자리예요."}
