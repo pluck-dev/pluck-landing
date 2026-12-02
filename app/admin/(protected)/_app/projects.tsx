@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Pencil, Trash2, X } from "lucide-react";
 import { formatWon, projectStatusLabels, projectTypeLabels } from "@/lib/crm/constants";
 import { isClosedProject, kstToday, matches, progressOf } from "@/lib/crm/derive";
 import { documentNumber, kindLabels, statusLabel } from "@/lib/documents/format";
@@ -18,6 +18,7 @@ import {
   PAYMENT_LABELS,
   PROJECT_STATUSES,
   PROJECT_TYPES,
+  type PaymentLabel,
   type ProjectPaymentRow,
   type ProjectRenewalRow,
   type ProjectRow,
@@ -372,6 +373,7 @@ export function ProjectDetailView({ id }: { id: string }) {
   const crm = useCrm();
   const { toast } = useAdmin();
   const [tab, setTab] = useTab();
+  const [editingPay, setEditingPay] = useState<string | null>(null);
 
   const p = projects.data?.find((x) => x.id === id);
   const tasks = useMemo(() => (tasksQ.data ?? []).filter((t) => t.project_id === id), [tasksQ.data, id]);
@@ -705,12 +707,25 @@ export function ProjectDetailView({ id }: { id: string }) {
                     <th scope="col">예정일</th>
                     <th scope="col">입금</th>
                     <th scope="col">
-                      <span className="sr-only">삭제</span>
+                      <span className="sr-only">수정·삭제</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {payments.map((pay) => (
+                  {payments.map((pay) =>
+                    editingPay === pay.id ? (
+                      <PaymentEditRow
+                        key={pay.id}
+                        payment={pay}
+                        onCancel={() => setEditingPay(null)}
+                        onSave={(values) => {
+                          crm.updatePayment(pay, values);
+                          setEditingPay(null);
+                          toast(`${pay.label} 금액·일정을 고쳤어요.`);
+                        }}
+                        onError={(m) => toast(m, "error")}
+                      />
+                    ) : (
                     <tr key={pay.id}>
                       <td className="adm-cell-main">
                         {pay.label}
@@ -728,7 +743,10 @@ export function ProjectDetailView({ id }: { id: string }) {
                           {pay.paid_at ? `${fmtDate(pay.paid_at)} 입금` : "입금 확인"}
                         </button>
                       </td>
-                      <td>
+                      <td className="adm-nowrap">
+                        <button className="adm-icon-btn" aria-label={`${pay.label} 수정`} onClick={() => setEditingPay(pay.id)}>
+                          <Pencil size={15} aria-hidden="true" />
+                        </button>
                         <button
                           className="adm-icon-btn"
                           aria-label={`${pay.label} 삭제`}
@@ -738,7 +756,8 @@ export function ProjectDetailView({ id }: { id: string }) {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    ),
+                  )}
                 </tbody>
               </table>
             </div>
@@ -913,5 +932,69 @@ function WarrantyCard({ project, today }: { project: ProjectRow; today: string }
         </div>
       </form>
     </Section>
+  );
+}
+
+/** 결제 일정 한 줄 고치기 (구분·금액·예정일·메모). */
+function PaymentEditRow({
+  payment,
+  onSave,
+  onCancel,
+  onError,
+}: {
+  payment: ProjectPaymentRow;
+  onSave: (values: { label: PaymentLabel; amount: number; due_date: string | null; note: string | null }) => void;
+  onCancel: () => void;
+  onError: (message: string) => void;
+}) {
+  const [label, setLabel] = useState<PaymentLabel>(payment.label);
+  const [amount, setAmount] = useState(String(payment.amount));
+  const [due, setDue] = useState(payment.due_date ?? "");
+  const [note, setNote] = useState(payment.note ?? "");
+  const save = () => {
+    const n = Number(amount.replace(/[^\d]/g, ""));
+    if (!amount.trim() || !Number.isFinite(n) || n < 0) {
+      onError("금액을 숫자로 입력해 주세요.");
+      return;
+    }
+    onSave({ label, amount: Math.round(n), due_date: due || null, note: note.trim() || null });
+  };
+  return (
+    <tr className="adm-edit-row">
+      <td data-label="구분">
+        <select className="adm-input adm-input-auto" value={label} aria-label="구분" onChange={(e) => setLabel(e.target.value as PaymentLabel)}>
+          {PAYMENT_LABELS.map((l) => (
+            <option key={l}>{l}</option>
+          ))}
+        </select>
+        <input className="adm-input" value={note} maxLength={200} placeholder="메모 (선택)" aria-label="메모" onChange={(e) => setNote(e.target.value)} />
+      </td>
+      <td className="adm-num" data-label="금액">
+        <input
+          className="adm-input"
+          inputMode="numeric"
+          value={amount}
+          aria-label="금액(원)"
+          autoFocus
+          onChange={(e) => setAmount(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") save();
+            if (e.key === "Escape") onCancel();
+          }}
+        />
+      </td>
+      <td data-label="예정일">
+        <input type="date" className="adm-input adm-input-date" value={due} aria-label="예정일" onChange={(e) => setDue(e.target.value)} />
+      </td>
+      <td data-label="입금">{payment.paid_at ? `${fmtDate(payment.paid_at)} 입금` : <span className="adm-muted">미입금</span>}</td>
+      <td className="adm-nowrap">
+        <button className="adm-icon-btn" aria-label="저장" onClick={save}>
+          <Check size={15} aria-hidden="true" />
+        </button>
+        <button className="adm-icon-btn" aria-label="취소" onClick={onCancel}>
+          <X size={15} aria-hidden="true" />
+        </button>
+      </td>
+    </tr>
   );
 }

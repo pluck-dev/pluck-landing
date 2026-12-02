@@ -356,6 +356,29 @@ export function useCrm() {
         });
       },
 
+      /** 결제 일정 고치기: 구분·금액·예정일·메모. 입금 여부는 setPaymentPaid 로. */
+      updatePayment(
+        payment: ProjectPaymentRow,
+        values: { label: PaymentLabel; amount: number; due_date: string | null; note: string | null },
+      ) {
+        return mutate({
+          patch: (qc) => {
+            patchRow(qc, "payments", payment.id, values);
+            syncPaid(payment.project_id);
+          },
+          write: (sb) => must(sb.from("project_payments").update(values).eq("id", payment.id), "결제 일정 수정 실패"),
+          logs: [
+            {
+              entity: "payment",
+              entity_id: payment.id,
+              action: "updated",
+              detail: { project_id: payment.project_id, label: values.label, from: payment.amount, amount: values.amount },
+            },
+          ],
+          touches: ["payments", "projects"],
+        });
+      },
+
       deletePayment(payment: ProjectPaymentRow) {
         return mutate({
           patch: (qc) => {
