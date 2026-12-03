@@ -117,7 +117,12 @@ export function DocumentPaper({ doc, provider, signatures, providerSeal, url }: 
       </header>
 
       <h1 className={`doc-title ${doc.kind === "quote" ? "is-spaced" : ""}`}>
-        {doc.kind === "quote" ? "견적서" : contractPaperText(doc.options?.template).title}
+        {doc.kind === "quote"
+          ? "견적서"
+          : // 계약명이 "…계약서"로 끝나면(예: 고객사 양식 이름) 그 이름을 큰 제목으로 쓴다.
+            /계약서$/.test((doc.title ?? "").trim())
+            ? doc.title.trim()
+            : contractPaperText(doc.options?.template).title}
       </h1>
 
       {doc.kind === "quote" ? (
