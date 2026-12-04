@@ -145,6 +145,8 @@ export type ClientRow = {
   email: string | null;
   phone: string | null;
   memo: string | null;
+  /** 0014: 관리자 목록에서만 숨김. */
+  hidden_at?: string | null;
 };
 
 export type ProjectRow = {
@@ -171,6 +173,8 @@ export type ProjectRow = {
   warranty_until: string | null;
   infra_notes: string | null;
   maintenance_notes: string | null;
+  /** 0014: 관리자 목록에서만 숨김. */
+  hidden_at?: string | null;
 };
 
 export type ProjectTaskRow = {

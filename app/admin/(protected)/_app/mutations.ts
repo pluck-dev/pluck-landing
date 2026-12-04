@@ -200,6 +200,17 @@ export function useCrm() {
         return ok;
       },
 
+      /** 0014: 관리자 목록에서만 숨기기/다시 보이기. */
+      setHidden(table: "projects" | "clients", id: string, hidden: boolean) {
+        const hidden_at = hidden ? nowIso() : null;
+        return mutate({
+          patch: (qc) => patchRow(qc, table, id, { hidden_at }),
+          write: (sb) => must(sb.from(table).update({ hidden_at }).eq("id", id), "숨기기 저장 실패"),
+          logs: [{ entity: table === "projects" ? "project" : "client", entity_id: id, action: hidden ? "hidden" : "unhidden" }],
+          touches: [table],
+        });
+      },
+
       updateClient(id: string, values: ClientInput) {
         return mutate({
           patch: (qc) => patchRow(qc, "clients", id, values),

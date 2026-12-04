@@ -1247,7 +1247,7 @@ function Editor({
                     }}
                   >
                     <option value="">직접 입력</option>
-                    {(clients.data ?? []).map((c) => (
+                    {(clients.data ?? []).filter((c) => !c.hidden_at || c.id === form.client_id).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.company ? `${c.company} · ${c.name}` : c.name}
                       </option>

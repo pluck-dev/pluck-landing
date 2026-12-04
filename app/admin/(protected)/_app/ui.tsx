@@ -319,6 +319,8 @@ const actionLabels: Record<string, string> = {
   marked_unpaid: "입금 취소",
   created_from_contract: "계약서 서명으로 생성",
   contract_linked: "계약서 내용 반영",
+  hidden: "목록에서 숨김",
+  unhidden: "다시 보이기",
 };
 
 const entityLabels: Record<string, string> = {

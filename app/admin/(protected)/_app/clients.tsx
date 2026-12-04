@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { formatWon, projectTypeLabels } from "@/lib/crm/constants";
 import { matches, progressOf } from "@/lib/crm/derive";
 import { clientShape, parseForm } from "@/lib/crm/validation";
@@ -26,7 +26,11 @@ type SortKey = "created_at" | "customer" | "email" | "projectCount";
 const NO_STATUS = [] as const;
 
 export function ClientListView() {
-  const { data: all, isPending } = useClientList();
+  const [showHidden, setShowHidden] = useState(false);
+  const visible = useClientList();
+  const everything = useClientList(true);
+  const hiddenCount = everything.data.length - visible.data.length;
+  const { data: all, isPending } = showHidden ? { data: everything.data.filter((c) => c.hidden_at), isPending: everything.isPending } : visible;
   const crm = useCrm();
   const { toast } = useAdmin();
   const list = useListState(NO_STATUS, { key: "created_at" as SortKey, dir: -1 });
@@ -41,7 +45,13 @@ export function ClientListView() {
 
   return (
     <>
-      <PageHead title="고객 관리" />
+      <PageHead title="고객 관리">
+        {(hiddenCount > 0 || showHidden) && (
+          <button type="button" className="adm-btn adm-btn-ghost" aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}>
+            {showHidden ? "전체 목록으로" : `숨긴 고객 ${hiddenCount}`}
+          </button>
+        )}
+      </PageHead>
       <Toolbar
         end={
           <input
@@ -139,8 +149,8 @@ export function ClientListView() {
 }
 
 export function ClientDetailView({ id }: { id: string }) {
-  const clients = useClientList();
-  const projectList = useProjectList();
+  const clients = useClientList(true);
+  const projectList = useProjectList(true);
   const activity = useActivity("client", id);
   const crm = useCrm();
   const { toast } = useAdmin();
@@ -159,6 +169,17 @@ export function ClientDetailView({ id }: { id: string }) {
   return (
     <>
       <PageHead title={c.company || c.name}>
+        <button
+          type="button"
+          className="adm-btn adm-btn-ghost"
+          title="관리자 목록·대시보드에서만 숨겨요. 데이터와 고객 링크는 그대로예요."
+          onClick={() => {
+            crm.setHidden("clients", c.id, !c.hidden_at);
+            toast(c.hidden_at ? "고객을 다시 보이게 했어요." : "고객과 그 프로젝트를 목록에서 숨겼어요.");
+          }}
+        >
+          {c.hidden_at ? "다시 보이기" : "목록에서 숨기기"}
+        </button>
         <AdminLink className="adm-btn adm-btn-ghost" href="/admin/clients">
           목록
         </AdminLink>

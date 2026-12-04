@@ -11,25 +11,35 @@ import {
 import { navigate, useTable } from "./store";
 
 /** Derived project list (client + task counts) from the cached tables. */
-export function useProjectList(): { data: ProjectListItem[]; isPending: boolean } {
+export function useProjectList(includeHidden = false): { data: ProjectListItem[]; isPending: boolean } {
   const projects = useTable("projects");
   const clients = useTable("clients");
   const tasks = useTable("tasks");
   const data = useMemo(
-    () => buildProjectList(projects.data ?? [], clients.data ?? [], tasks.data ?? []),
-    [projects.data, clients.data, tasks.data],
+    () =>
+      buildProjectList(
+        // 0014: 숨긴 프로젝트(그리고 숨긴 고객의 프로젝트)는 목록·대시보드에서 뺀다.
+        (projects.data ?? []).filter((p) => includeHidden || (!p.hidden_at && !hiddenClient(clients.data, p.client_id))),
+        clients.data ?? [],
+        tasks.data ?? [],
+      ),
+    [projects.data, clients.data, tasks.data, includeHidden],
   );
   return { data, isPending: projects.isPending || clients.isPending || tasks.isPending };
 }
 
-export function useClientList(): { data: ClientListItem[]; isPending: boolean } {
+export function useClientList(includeHidden = false): { data: ClientListItem[]; isPending: boolean } {
   const clients = useTable("clients");
   const projects = useTable("projects");
   const data = useMemo(
-    () => buildClientList(clients.data ?? [], projects.data ?? []),
-    [clients.data, projects.data],
+    () => buildClientList((clients.data ?? []).filter((c) => includeHidden || !c.hidden_at), projects.data ?? []),
+    [clients.data, projects.data, includeHidden],
   );
   return { data, isPending: clients.isPending || projects.isPending };
+}
+
+function hiddenClient(clients: { id: string; hidden_at?: string | null }[] | undefined, id: string) {
+  return Boolean(clients?.find((c) => c.id === id)?.hidden_at);
 }
 
 /**

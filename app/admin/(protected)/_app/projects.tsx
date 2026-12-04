@@ -186,7 +186,14 @@ function projectAlerts(
 }
 
 export function ProjectListView() {
-  const { data: all, isPending } = useProjectList();
+  const [showHidden, setShowHidden] = useState(false);
+  const visible = useProjectList();
+  const everything = useProjectList(true);
+  const visibleIds = new Set(visible.data.map((p) => p.id));
+  const hiddenCount = everything.data.length - visible.data.length;
+  const { data: all, isPending } = showHidden
+    ? { data: everything.data.filter((p) => !visibleIds.has(p.id)), isPending: everything.isPending }
+    : visible;
   const payments = useTable("payments");
   const renewals = useRenewals();
   const crm = useCrm();
@@ -219,7 +226,13 @@ export function ProjectListView() {
 
   return (
     <>
-      <PageHead title="프로젝트 관리" />
+      <PageHead title="프로젝트 관리">
+        {(hiddenCount > 0 || showHidden) && (
+          <button type="button" className="adm-btn adm-btn-ghost" aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}>
+            {showHidden ? "전체 목록으로" : `숨긴 프로젝트 ${hiddenCount}`}
+          </button>
+        )}
+      </PageHead>
       <Toolbar
         end={
           <input
@@ -413,6 +426,17 @@ export function ProjectDetailView({ id }: { id: string }) {
   return (
     <>
       <PageHead title={p.name} meta={<ProjectBadge status={p.status} />}>
+        <button
+          type="button"
+          className="adm-btn adm-btn-ghost"
+          title="관리자 목록·대시보드에서만 숨겨요. 데이터와 고객 링크는 그대로예요."
+          onClick={() => {
+            crm.setHidden("projects", p.id, !p.hidden_at);
+            toast(p.hidden_at ? "프로젝트를 다시 보이게 했어요." : "프로젝트를 목록에서 숨겼어요.");
+          }}
+        >
+          {p.hidden_at ? "다시 보이기" : "목록에서 숨기기"}
+        </button>
         <AdminLink className="adm-btn adm-btn-ghost" href="/admin/projects">
           목록
         </AdminLink>
