@@ -28,6 +28,14 @@ const nextConfig: NextConfig = {
     "/d/*/pdf": ["./node_modules/@sparticuz/chromium/bin/**/*"],
     "/api/documents/*/pdf": ["./node_modules/@sparticuz/chromium/bin/**/*"],
   },
+  // 젠더리빌(별도 Vercel 프로젝트, basePath=/baby)을 pluck.co.kr/baby 아래로 서비스
+  async rewrites() {
+    const zone = "https://gender-reveal-eta-wheat.vercel.app";
+    return [
+      { source: "/baby", destination: `${zone}/baby` },
+      { source: "/baby/:path*", destination: `${zone}/baby/:path*` },
+    ];
+  },
   async headers() {
     return [
       {
